@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { HelperText, TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useNavigation } from '@react-navigation/native';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
 import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
+  const navigation = useNavigation<any>();
   const { colors, isDark, toggleTheme } = useTheme();
   const { preferences, updatePreferences, resetPreferences } = useUserPreferences();
 
@@ -244,6 +246,24 @@ export default function Settings() {
       <Divider style={{ backgroundColor: colors.border }} />
 
       {/* Danger Zone */}
+      <List.Section>
+        <List.Subheader style={{ color: colors.textSecondary }}>About</List.Subheader>
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Privacy & Safety"
+            description="Privacy policy and medical disclaimer"
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            right={() => (
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+            )}
+            onPress={() => navigation.navigate('About')}
+          />
+        </View>
+      </List.Section>
+
+      <Divider style={{ backgroundColor: colors.divider }} />
+
       <List.Section>
         <List.Subheader style={{ color: colors.textSecondary }}>
           Data

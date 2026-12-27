@@ -87,9 +87,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.healthlog.app'
+    namespace 'com.splaytech.healthlog'
     defaultConfig {
-        applicationId 'com.healthlog.app'
+        applicationId 'com.splaytech.healthlog'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -104,15 +104,30 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // The Google Play upload key. This repo is public, so the key and its
+        // passwords live outside it. Set HEALTHLOG_KEYSTORE_PROPERTIES to the path
+        // of a file with storeFile, storePassword, keyAlias and keyPassword.
+        def uploadProperties = System.getenv('HEALTHLOG_KEYSTORE_PROPERTIES')
+        if (uploadProperties) {
+            def propertiesFile = new File(uploadProperties)
+            def uploadKey = new Properties()
+            propertiesFile.withInputStream { uploadKey.load(it) }
+            upload {
+                storeFile new File(propertiesFile.parentFile, uploadKey['storeFile'])
+                storePassword uploadKey['storePassword']
+                keyAlias uploadKey['keyAlias']
+                keyPassword uploadKey['keyPassword']
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Without the upload key, builds use the public debug key. Those are for
+            // testing only: Google Play rejects them.
+            signingConfig signingConfigs.findByName('upload') ?: signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

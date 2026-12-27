@@ -1,8 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { database } from '../database';
-import { importLegacyData } from '../database/importLegacyData';
 import { Model, Q } from '@nozbe/watermelondb';
 import Activity from '../database/models/Activity';
 import BloodGlucose from '../database/models/BloodGlucose';
@@ -208,13 +206,6 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     const subscriptions: { unsubscribe: () => void }[] = [];
 
     const start = async () => {
-      try {
-        await importLegacyData(database, AsyncStorage);
-      } catch (error) {
-        console.error('Error importing older data:', error);
-      }
-      if (cancelled) return;
-
       // Keep each list in step with the database. Resolves once it has loaded.
       const watch = <T extends Model, R>(
         observable: ReturnType<ReturnType<typeof newestFirst<T>>['observe']>,

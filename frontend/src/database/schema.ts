@@ -1,8 +1,9 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
-import { V2_TABLES } from './tables';
+import { READING_TABLES } from './tables';
 
+// Once this has been released, change it only together with a migration.
 export const schema = appSchema({
-  version: 2,
+  version: 1,
   tables: [
     tableSchema({
       name: 'blood_pressure',
@@ -39,6 +40,6 @@ export const schema = appSchema({
         { name: 'updated_at', type: 'number' },
       ],
     }),
-    ...V2_TABLES.map(tableSchema),
+    ...READING_TABLES.map(tableSchema),
   ],
 });

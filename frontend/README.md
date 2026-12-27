@@ -16,9 +16,8 @@ Development builds have internet permission so they can load code from Metro. Re
 
 - All health data is in WatermelonDB (SQLite), in `src/database/`.
 - Preferences, goals and the theme are in AsyncStorage.
-- `src/database/importLegacyData.ts` runs at launch and moves readings that older versions kept in AsyncStorage into the database.
 
-To change the schema, raise the version in `schema.ts` and add a step to `migrations.ts`. Never edit a migration that has shipped.
+To change the schema after a release, raise the version in `schema.ts` and add a WatermelonDB migration, or existing users lose access to their data.
 
 ## Structure
 
@@ -26,7 +25,7 @@ To change the schema, raise the version in `schema.ts` and add a step to `migrat
 src/
 ├── components/    # Shared UI
 ├── context/       # Health data, preferences and theme
-├── database/      # Schema, migrations and models
+├── database/      # Schema and models
 ├── navigation/    # Tabs
 ├── screens/       # App screens and onboarding
 └── theme/

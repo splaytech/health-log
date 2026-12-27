@@ -19,5 +19,6 @@ export type RootStackParamList = {
   Tabs: undefined;
   Food: undefined;
   Water: undefined;
+  About: undefined;
   History: { metric: HistoryMetric };
 };

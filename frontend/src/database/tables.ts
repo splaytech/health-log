@@ -18,10 +18,7 @@ const reading = (
   ],
 });
 
-// Tables added in schema version 2. They are used both by the schema (new
-// installs) and by the migration (upgrades). Once version 2 has shipped, do not
-// edit these: add a new migration instead.
-export const V2_TABLES: TableSchemaSpec[] = [
+export const READING_TABLES: TableSchemaSpec[] = [
   reading('blood_glucose', [
     { name: 'value', type: 'number' },
     { name: 'meal_context', type: 'string' },

@@ -29,6 +29,7 @@ const darkPaperTheme = {
     primaryContainer: colors.primary.dark,
     secondary: colors.secondary.main,
     secondaryContainer: colors.secondary.dark,
+    onSecondaryContainer: colors.dark.background, // white is too faint on teal
     tertiary: colors.accent.sleep,
     background: colors.dark.background,
     surface: colors.dark.surface,

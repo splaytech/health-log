@@ -32,7 +32,7 @@ The APK is written to `frontend/android/app/build/outputs/apk/release/app-releas
 
 The last version with the Docker backend and web app is tagged `self-hosted-final`.
 
-Keep your server and its data for now. This version cannot connect to it, and the old app only downloaded the latest 100 entries of each type, so the server may hold entries that your phone does not. An import option is planned.
+This is a separate app: it installs next to the old one and cannot read its data or connect to a server. Keep your server and the old app for now. An import option is planned.
 
 ## License
 

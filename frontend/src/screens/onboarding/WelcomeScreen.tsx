@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import { Text, Button } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { Logo } from '../../components/ui/Logo';
 import { useTheme, colors as themeColors } from '../../context/ThemeContext';
 
 interface WelcomeScreenProps {
@@ -23,11 +24,7 @@ export function WelcomeScreen({ onNext }: WelcomeScreenProps) {
             { backgroundColor: `${themeColors.primary.main}20` },
           ]}
         >
-          <MaterialCommunityIcons
-            name="heart-pulse"
-            size={80}
-            color={themeColors.primary.main}
-          />
+          <Logo size={88} />
         </View>
 
         {/* Title */}

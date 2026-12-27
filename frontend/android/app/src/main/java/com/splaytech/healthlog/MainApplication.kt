@@ -1,4 +1,4 @@
-package com.healthlog.app
+package com.splaytech.healthlog
 
 import android.app.Application
 import android.content.res.Configuration

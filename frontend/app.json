@@ -10,7 +10,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#1A1A2E"
     },
     "platforms": [
       "ios",
@@ -18,14 +18,15 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.healthlog.app"
+      "bundleIdentifier": "com.splaytech.healthlog"
     },
     "android": {
-      "package": "com.healthlog.app",
+      "package": "com.splaytech.healthlog",
       "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "monochromeImage": "./assets/monochrome-icon.png",
+        "backgroundColor": "#6C5CE7"
       },
       "permissions": [],
       "edgeToEdgeEnabled": true,
