@@ -14,6 +14,7 @@ import Settings from '../screens/Settings';
 import Food from '../screens/Food';
 import Water from '../screens/Water';
 import About from '../screens/About';
+import Backup from '../screens/Backup';
 import MetricHistory from '../screens/MetricHistory';
 import { HISTORY_TITLES, type RootStackParamList } from './types';
 
@@ -123,6 +124,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
         <Stack.Screen name="Food" component={Food} options={{ title: 'Food Log' }} />
         <Stack.Screen name="Water" component={Water} options={{ title: 'Water Intake' }} />
+        <Stack.Screen name="Backup" component={Backup} options={{ title: 'Backup & Restore' }} />
         <Stack.Screen name="About" component={About} options={{ title: 'Privacy & Safety' }} />
         <Stack.Screen
           name="History"

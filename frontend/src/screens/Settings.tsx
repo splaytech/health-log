@@ -3,12 +3,14 @@ import { View, StyleSheet, ScrollView, Alert } from 'react-native';
 import { HelperText, TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useNavigation } from '@react-navigation/native';
+import { useBackup } from '../context/BackupContext';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
 import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
   const navigation = useNavigation<any>();
+  const { state: backup } = useBackup();
   const { colors, isDark, toggleTheme } = useTheme();
   const { preferences, updatePreferences, resetPreferences } = useUserPreferences();
 
@@ -246,6 +248,26 @@ export default function Settings() {
       <Divider style={{ backgroundColor: colors.border }} />
 
       {/* Danger Zone */}
+      <List.Section>
+        <List.Subheader style={{ color: colors.textSecondary }}>Backup</List.Subheader>
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Google Drive"
+            description={backup?.problem ?? (backup?.linked ? 'Connected' : 'Not connected')}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{
+              color: backup?.problem ? themeColors.status.error : colors.textSecondary,
+            }}
+            right={() => (
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+            )}
+            onPress={() => navigation.navigate('Backup')}
+          />
+        </View>
+      </List.Section>
+
+      <Divider style={{ backgroundColor: colors.divider }} />
+
       <List.Section>
         <List.Subheader style={{ color: colors.textSecondary }}>About</List.Subheader>
         <View style={[styles.listItem, { backgroundColor: colors.card }]}>

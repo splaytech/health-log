@@ -10,7 +10,7 @@ npm run android   # needs an emulator or a connected device
 npx tsc --noEmit  # type-check
 ```
 
-Development builds have internet permission so they can load code from Metro. Release builds do not.
+Release builds use the internet only for Google Drive backup (`src/backup/` and `modules/drive-auth/`).
 
 ## How data is stored
 

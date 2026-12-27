@@ -6,6 +6,7 @@ import { ActivityIndicator, View, StyleSheet } from 'react-native';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { UserPreferencesProvider, useUserPreferences } from './src/context/UserPreferencesContext';
 import { HealthDataProvider } from './src/context/HealthDataContext';
+import { BackupProvider } from './src/context/BackupContext';
 import AppNavigator from './src/navigation/AppNavigator';
 import { HealthOnboarding } from './src/screens/onboarding';
 
@@ -39,7 +40,9 @@ export default function App() {
       <ThemeProvider>
         <UserPreferencesProvider>
           <HealthDataProvider>
-            <AppContent />
+            <BackupProvider>
+              <AppContent />
+            </BackupProvider>
           </HealthDataProvider>
         </UserPreferencesProvider>
       </ThemeProvider>

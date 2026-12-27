@@ -10,11 +10,13 @@ A minimalistic, private health tracker for Android. There is no server and no ac
 - Food log with calories, and water intake
 - Daily activity, mood tracking and breathing exercises
 - Dashboard with a daily summary, charts and goals
-- Works fully offline; the release app has no internet permission
+- Works offline; the internet is used only for optional Google Drive backup
 
 ## Your data
 
-Readings are stored in a SQLite database on the phone. **There is no backup yet**: uninstalling the app or losing the phone loses the data. File export and Google Drive backup are planned.
+Readings are stored in a SQLite database on the phone. You can connect your own Google Drive in Settings to back them up and restore them. The app can only see Drive files it created. Without a backup, uninstalling the app or losing the phone loses the data.
+
+Drive backup only works in builds signed with a registered key: see [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
 ## Build the APK
 
