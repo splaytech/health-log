@@ -101,8 +101,6 @@ export function MetricCard({
               variant={compact ? 'titleLarge' : 'headlineSmall'}
               style={[styles.value, { color: statusColor || colors.text }]}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
             >
               {value}
             </Text>

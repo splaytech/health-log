@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
+import { HelperText, TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
+import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
   const { colors, isDark, toggleTheme } = useTheme();
@@ -11,31 +12,50 @@ export default function Settings() {
 
   // Goal editing
   const [editingGoals, setEditingGoals] = useState(false);
+  const [goalError, setGoalError] = useState<string>();
   const [dailySteps, setDailySteps] = useState(preferences.activityGoals.dailySteps.toString());
   const [dailyActiveMinutes, setDailyActiveMinutes] = useState(preferences.activityGoals.dailyActiveMinutes.toString());
   const [dailyCalories, setDailyCalories] = useState(preferences.activityGoals.dailyCalories.toString());
   const [dailyWater, setDailyWater] = useState(preferences.activityGoals.dailyWaterMl.toString());
 
-  useEffect(() => {
-    setDailySteps(preferences.activityGoals.dailySteps.toString());
-    setDailyActiveMinutes(preferences.activityGoals.dailyActiveMinutes.toString());
-    setDailyCalories(preferences.activityGoals.dailyCalories.toString());
-    setDailyWater(preferences.activityGoals.dailyWaterMl.toString());
-  }, [preferences.activityGoals]);
+  const startEditingGoals = () => {
+    const goals = preferences.activityGoals;
+    setDailySteps(goals.dailySteps.toString());
+    setDailyActiveMinutes(goals.dailyActiveMinutes.toString());
+    setDailyCalories(goals.dailyCalories.toString());
+    setDailyWater(goals.dailyWaterMl.toString());
+    setGoalError(undefined);
+    setEditingGoals(true);
+  };
 
   const saveActivityGoals = async () => {
+    const steps = parseNumber(dailySteps, LIMITS.steps);
+    const minutes = parseNumber(dailyActiveMinutes, LIMITS.activeMinutes);
+    const calories = parseNumber(dailyCalories, LIMITS.calories);
+    const water = parseNumber(dailyWater, LIMITS.waterMl);
+    if (
+      steps.error !== undefined ||
+      minutes.error !== undefined ||
+      calories.error !== undefined ||
+      water.error !== undefined
+    ) {
+      setGoalError(steps.error ?? minutes.error ?? calories.error ?? water.error);
+      return;
+    }
+
     try {
       await updatePreferences({
         activityGoals: {
-          dailySteps: parseInt(dailySteps, 10) || 6000,
-          dailyActiveMinutes: parseInt(dailyActiveMinutes, 10) || 90,
-          dailyCalories: parseInt(dailyCalories, 10) || 500,
-          dailyWaterMl: parseInt(dailyWater, 10) || 2000,
+          dailySteps: steps.value,
+          dailyActiveMinutes: minutes.value,
+          dailyCalories: calories.value,
+          dailyWaterMl: water.value,
         },
       });
       setEditingGoals(false);
     } catch (error) {
       console.error('Failed to save goals:', error);
+      setGoalError('Could not save. Please try again.');
     }
   };
 
@@ -65,6 +85,7 @@ export default function Settings() {
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
     >
       {/* Appearance Section */}
       <List.Section>
@@ -72,27 +93,28 @@ export default function Settings() {
           Appearance
         </List.Subheader>
 
-        <List.Item
-          title="Dark Mode"
-          description={isDark ? 'Dark theme active' : 'Light theme active'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: colors.textSecondary }}
-          left={(props) => (
-            <List.Icon
-              {...props}
-              icon={isDark ? 'weather-night' : 'white-balance-sunny'}
-              color={themeColors.primary.main}
-            />
-          )}
-          right={() => (
-            <Switch
-              value={isDark}
-              onValueChange={toggleTheme}
-              color={themeColors.primary.main}
-            />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Dark Mode"
+            description={isDark ? 'Dark theme active' : 'Light theme active'}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon
+                {...props}
+                icon={isDark ? 'weather-night' : 'white-balance-sunny'}
+                color={themeColors.primary.main}
+              />
+            )}
+            right={() => (
+              <Switch
+                value={isDark}
+                onValueChange={toggleTheme}
+                color={themeColors.primary.main}
+              />
+            )}
+          />
+        </View>
       </List.Section>
 
       <Divider style={{ backgroundColor: colors.border }} />
@@ -103,16 +125,17 @@ export default function Settings() {
           Health Goals
         </List.Subheader>
 
-        <List.Item
-          title="Focus Areas"
-          description={selectedGoalLabels || 'No goals selected'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: colors.textSecondary }}
-          left={(props) => (
-            <List.Icon {...props} icon="target" color={themeColors.accent.steps} />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Focus Areas"
+            description={selectedGoalLabels || 'No goals selected'}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="target" color={themeColors.accent.steps} />
+            )}
+          />
+        </View>
 
         {editingGoals ? (
           <View style={[styles.goalsEdit, { backgroundColor: colors.card }]}>
@@ -160,6 +183,7 @@ export default function Settings() {
               activeOutlineColor={themeColors.primary.main}
               textColor={colors.text}
             />
+            {!!goalError && <HelperText type="error">{goalError}</HelperText>}
             <View style={styles.buttonRow}>
               <Button
                 mode="outlined"
@@ -207,7 +231,7 @@ export default function Settings() {
             </View>
             <Button
               mode="outlined"
-              onPress={() => setEditingGoals(true)}
+              onPress={startEditingGoals}
               style={styles.editGoalsButton}
               textColor={themeColors.primary.main}
             >

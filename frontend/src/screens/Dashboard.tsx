@@ -1,46 +1,35 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
-import { Card, Text, ActivityIndicator } from 'react-native-paper';
+import React, { useMemo } from 'react';
+import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { Button, Card, Text, ActivityIndicator } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useNavigation } from '@react-navigation/native';
-import { database } from '../database';
-import { Q } from '@nozbe/watermelondb';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData } from '../context/HealthDataContext';
 import { useUserPreferences } from '../context/UserPreferencesContext';
 import { MetricCard } from '../components/ui/MetricCard';
 import { ActivityRings } from '../components/ui/ProgressRing';
 import { MoodWeekView } from '../components/ui/WeekCalendar';
-import BloodPressure from '../database/models/BloodPressure';
-import Food from '../database/models/Food';
-import Water from '../database/models/Water';
 import { format } from 'date-fns';
 
-const { width } = Dimensions.get('window');
-
 export default function Dashboard() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<any>();
   const { colors, isDark } = useTheme();
   const { preferences } = useUserPreferences();
   const {
-    latestBloodPressure,
+    latestBloodPressure: latestBP,
     heartRateReadings,
     bloodOxygenReadings,
     stressReadings,
-    moodEntries,
-    getTodayActivity,
+    getActivity,
     getWeekMoods,
-    todayWaterIntake,
+    todayWaterIntake: todayWater,
+    todayFoodEntries: todayFood,
     todayCalories,
+    todayKey,
     isLoading: healthLoading,
   } = useHealthData();
 
-  const [latestBP, setLatestBP] = useState<BloodPressure | null>(null);
-  const [todayWater, setTodayWater] = useState(0);
-  const [todayFood, setTodayFood] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  const todayActivity = getTodayActivity();
+  const todayActivity = getActivity(todayKey);
   const weekMoods = getWeekMoods();
   const goals = preferences.activityGoals;
 
@@ -77,66 +66,7 @@ export default function Dashboard() {
   const latestOxygen = bloodOxygenReadings[0];
   const latestStress = stressReadings[0];
 
-  useEffect(() => {
-    loadDashboardData();
-
-    // Subscribe to database changes for real-time updates
-    const subscriptions = [
-      database.collections
-        .get<BloodPressure>('blood_pressure')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-      database.collections
-        .get<Water>('water')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-      database.collections
-        .get<Food>('food')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-    ];
-
-    return () => subscriptions.forEach((s) => s.unsubscribe());
-  }, []);
-
-  const loadDashboardData = async () => {
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayTimestamp = today.getTime();
-
-      // Latest BP
-      const bpReadings = await database.collections
-        .get<BloodPressure>('blood_pressure')
-        .query(Q.sortBy('timestamp', Q.desc), Q.take(1))
-        .fetch();
-      if (bpReadings.length > 0) setLatestBP(bpReadings[0]);
-
-      // Today's water
-      const waterEntries = await database.collections
-        .get<Water>('water')
-        .query(Q.where('timestamp', Q.gte(todayTimestamp)))
-        .fetch();
-      const waterTotal = waterEntries.reduce((sum, e) => sum + e.amountMl, 0);
-      setTodayWater(waterTotal);
-
-      // Today's food
-      const foodEntries = await database.collections
-        .get<Food>('food')
-        .query(Q.where('timestamp', Q.gte(todayTimestamp)))
-        .fetch();
-      setTodayFood(foodEntries.length);
-    } catch (error) {
-      console.error('Error loading dashboard:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading || healthLoading) {
+  if (healthLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={themeColors.primary.main} />
@@ -162,7 +92,7 @@ export default function Dashboard() {
       {/* Activity rings summary */}
       <Card
         style={[styles.activityCard, { backgroundColor: colors.card }]}
-        onPress={() => (navigation as any).navigate('Activity')}
+        onPress={() => navigation.navigate('Activity')}
       >
         <Card.Content style={styles.activityContent}>
           <View style={styles.ringsSection}>
@@ -196,6 +126,26 @@ export default function Dashboard() {
         </Card.Content>
       </Card>
 
+      {/* Quick logging */}
+      <View style={styles.metricsRow}>
+        <Button
+          mode="contained-tonal"
+          icon="food-apple"
+          style={styles.logButton}
+          onPress={() => navigation.navigate('Food')}
+        >
+          Log food
+        </Button>
+        <Button
+          mode="contained-tonal"
+          icon="water"
+          style={styles.logButton}
+          onPress={() => navigation.navigate('Water')}
+        >
+          Log water
+        </Button>
+      </View>
+
       {/* Quick metrics */}
       <View style={styles.metricsRow}>
         <MetricCard
@@ -205,6 +155,7 @@ export default function Dashboard() {
           icon="heart-pulse"
           iconColor={themeColors.accent.heart}
           lastUpdated={latestBP?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'bloodPressure' })}
           compact
         />
         <MetricCard
@@ -214,6 +165,7 @@ export default function Dashboard() {
           icon="heart"
           iconColor={themeColors.accent.heartLight}
           lastUpdated={latestHeartRate?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'heartRate' })}
           compact
         />
       </View>
@@ -228,6 +180,7 @@ export default function Dashboard() {
           subtitle={`${(todayWater / 1000).toFixed(1)}L`}
           progress={(todayWater / goals.dailyWaterMl) * 100}
           progressColor={themeColors.accent.water}
+          onPress={() => navigation.navigate('Water')}
           showProgressBar
           compact
         />
@@ -238,21 +191,25 @@ export default function Dashboard() {
           icon="lungs"
           iconColor={themeColors.accent.oxygen}
           lastUpdated={latestOxygen?.timestamp}
-          status={latestOxygen && latestOxygen.spo2 < 95 ? 'warning' : 'normal'}
+          status={latestOxygen && (latestOxygen.spo2 < 95 ? 'warning' : 'normal')}
+          onPress={() => navigation.navigate('History', { metric: 'bloodOxygen' })}
           compact
         />
       </View>
 
       {/* Mood week overview */}
       <TouchableOpacity
-        onPress={() => (navigation as any).navigate('Mindfulness')}
+        onPress={() => navigation.navigate('Mindfulness')}
         activeOpacity={0.7}
       >
         <MoodWeekView weekMoods={weekMoods} style={styles.moodCard} />
       </TouchableOpacity>
 
       {/* Food summary */}
-      <Card style={[styles.summaryCard, { backgroundColor: colors.card }]}>
+      <Card
+        style={[styles.summaryCard, { backgroundColor: colors.card }]}
+        onPress={() => navigation.navigate('Food')}
+      >
         <Card.Content style={styles.summaryContent}>
           <View style={styles.summaryItem}>
             <MaterialCommunityIcons
@@ -368,6 +325,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     marginBottom: 12,
+  },
+  logButton: {
+    flex: 1,
   },
   moodCard: {
     marginBottom: 16,

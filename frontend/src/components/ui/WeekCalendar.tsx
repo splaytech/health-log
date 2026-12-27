@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
+import { format } from 'date-fns';
 import { useTheme, colors as themeColors } from '../../context/ThemeContext';
 import { fromDateKey, toDateKey } from '../../utils/dates';
 
@@ -64,7 +65,7 @@ export function WeekCalendar({
   return (
     <View style={[styles.container, { backgroundColor: colors.card }, style]}>
       <View style={styles.header}>
-        <Text variant="titleMedium" style={[styles.title, { color: colors.text }]}>
+        <Text variant="titleMedium" style={[styles.title, styles.headerTitle, { color: colors.text }]}>
           This Week
         </Text>
         <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
@@ -78,6 +79,7 @@ export function WeekCalendar({
           <TouchableOpacity
             key={index}
             onPress={() => onDateSelect?.(day.date)}
+            disabled={!onDateSelect || day.date.getTime() > Date.now()}
             activeOpacity={0.7}
             style={styles.dayWrapper}
           >
@@ -178,7 +180,7 @@ export function MoodWeekView({ weekMoods, style }: MoodWeekViewProps) {
                   },
                 ]}
               >
-                {DAY_NAMES[index]}
+                {format(date, 'EEEEE')}
               </Text>
               <View
                 style={[
@@ -231,6 +233,9 @@ const styles = StyleSheet.create({
   },
   title: {
     fontWeight: '600',
+  },
+  headerTitle: {
+    flex: 1, // stops Android cutting off the last word
   },
   daysContainer: {
     flexDirection: 'row',

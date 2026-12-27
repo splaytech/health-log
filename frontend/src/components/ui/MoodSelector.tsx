@@ -38,16 +38,16 @@ export function MoodSelector({
   const { colors } = useTheme();
 
   const sizeConfig = {
-    small: { button: 48, emoji: 24, gap: 8 },
-    medium: { button: 60, emoji: 32, gap: 12 },
-    large: { button: 72, emoji: 40, gap: 16 },
+    small: { button: 48, emoji: 24 },
+    medium: { button: 60, emoji: 32 },
+    large: { button: 72, emoji: 40 },
   };
 
   const config = sizeConfig[size];
 
   return (
-    <View style={[styles.container, style]}>
-      <View style={[styles.moodRow, { gap: config.gap }]}>
+    <View style={style}>
+      <View style={styles.moodRow}>
         {MOOD_OPTIONS.map((mood) => {
           const isSelected = selectedMood === mood.type;
           return (
@@ -77,6 +77,7 @@ export function MoodSelector({
               {showLabels && (
                 <Text
                   variant="labelSmall"
+                  numberOfLines={1}
                   style={[
                     styles.moodLabel,
                     {
@@ -217,15 +218,13 @@ export function StressLevelSelector({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-  },
   moodRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
   },
   moodButton: {
+    flex: 1, // share the row so all five moods always fit
     alignItems: 'center',
   },
   moodCircle: {

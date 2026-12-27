@@ -1,18 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, TextInput, Portal, Modal, SegmentedButtons } from 'react-native-paper';
+import { Text, Card, Button, HelperText, TextInput, SegmentedButtons } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData, METRIC_RANGES } from '../context/HealthDataContext';
 import { MetricCard, MetricStatus } from '../components/ui/MetricCard';
 import { StressLevelSelector } from '../components/ui/MoodSelector';
-import { database } from '../database';
-import BloodPressureModel from '../database/models/BloodPressure';
+import { FormModal } from '../components/ui/FormModal';
+import { useNavigation } from '@react-navigation/native';
+import { useUserPreferences } from '../context/UserPreferencesContext';
+import { HISTORY_TITLES, type HistoryMetric } from '../navigation/types';
+import { fromMgDl, GLUCOSE_LIMITS, toMgDl, type GlucoseUnit } from '../utils/glucose';
+import { LIMITS, parseNumber } from '../utils/validation';
 import { format } from 'date-fns';
 
 type MetricType = 'bloodPressure' | 'bloodGlucose' | 'heartRate' | 'stress' | 'bloodOxygen';
 
+const HISTORY_METRICS = Object.keys(HISTORY_TITLES) as HistoryMetric[];
+
 export default function HealthMetrics() {
+  const navigation = useNavigation<any>();
+  const { preferences, updatePreferences } = useUserPreferences();
+  const glucoseUnit = preferences.glucoseUnit;
   const { colors } = useTheme();
   const {
     latestBloodPressure,
@@ -20,6 +29,7 @@ export default function HealthMetrics() {
     heartRateReadings,
     stressReadings,
     bloodOxygenReadings,
+    addBloodPressure,
     addBloodGlucose,
     addHeartRate,
     addStress,
@@ -41,7 +51,8 @@ export default function HealthMetrics() {
   const [systolicValue, setSystolicValue] = useState('');
   const [diastolicValue, setDiastolicValue] = useState('');
   const [pulseValue, setPulseValue] = useState('');
-  const [bpSaving, setBpSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string>();
 
   // Get latest readings
   const latestGlucose = bloodGlucoseReadings[0];
@@ -65,8 +76,8 @@ export default function HealthMetrics() {
     return 'critical';
   };
 
-  const getBPStatus = (): MetricStatus => {
-    if (!latestBloodPressure) return 'normal';
+  const getBPStatus = (): MetricStatus | undefined => {
+    if (!latestBloodPressure) return undefined;
     const { systolic, diastolic } = latestBloodPressure;
     if (systolic >= 140 || diastolic >= 90) return 'critical';
     if (systolic >= 130 || diastolic >= 85) return 'elevated';
@@ -78,6 +89,7 @@ export default function HealthMetrics() {
     setActiveMetric(metric);
     setShowModal(true);
     // Reset form values
+    setFormError(undefined);
     setHeartRateValue('');
     setGlucoseValue('');
     setOxygenValue('');
@@ -87,64 +99,76 @@ export default function HealthMetrics() {
     setPulseValue('');
   };
 
-  const handleSave = async () => {
+  // Checks the open form. Returns either an error message or how to save it.
+  const readForm = (): { error: string } | { save: () => Promise<void> } => {
+    const timestamp = Date.now();
     switch (activeMetric) {
-      case 'bloodPressure':
-        if (systolicValue && diastolicValue) {
-          setBpSaving(true);
-          try {
-            await database.write(async () => {
-              await database.collections.get<BloodPressureModel>('blood_pressure').create((record) => {
-                record.timestamp = Date.now();
-                record.systolic = parseInt(systolicValue, 10);
-                record.diastolic = parseInt(diastolicValue, 10);
-                record.pulse = pulseValue ? parseInt(pulseValue, 10) : undefined;
-                record.source = 'manual';
-              });
-            });
-          } catch (error) {
-            console.error('Error saving blood pressure:', error);
-          } finally {
-            setBpSaving(false);
-          }
+      case 'bloodPressure': {
+        const systolic = parseNumber(systolicValue, LIMITS.systolic);
+        if (systolic.error !== undefined) return { error: systolic.error };
+        const diastolic = parseNumber(diastolicValue, LIMITS.diastolic);
+        if (diastolic.error !== undefined) return { error: diastolic.error };
+        if (systolic.value <= diastolic.value) {
+          return { error: 'Systolic must be higher than diastolic' };
         }
-        break;
-      case 'heartRate':
-        if (heartRateValue) {
-          await addHeartRate({
-            timestamp: Date.now(),
-            bpm: parseInt(heartRateValue, 10),
-            context: heartRateContext,
-          });
-        }
-        break;
-      case 'bloodGlucose':
-        if (glucoseValue) {
-          await addBloodGlucose({
-            timestamp: Date.now(),
-            value: parseInt(glucoseValue, 10),
-            mealContext: glucoseContext,
-          });
-        }
-        break;
-      case 'bloodOxygen':
-        if (oxygenValue) {
-          await addBloodOxygen({
-            timestamp: Date.now(),
-            spo2: parseInt(oxygenValue, 10),
-          });
-        }
-        break;
-      case 'stress':
-        if (stressLevel) {
-          await addStress({
-            timestamp: Date.now(),
-            level: stressLevel,
-          });
-        }
-        break;
+        const pulse = pulseValue.trim() ? parseNumber(pulseValue, LIMITS.pulse) : undefined;
+        if (pulse?.error !== undefined) return { error: pulse.error };
+        return {
+          save: () =>
+            addBloodPressure({
+              timestamp,
+              systolic: systolic.value,
+              diastolic: diastolic.value,
+              pulse: pulse?.value,
+            }),
+        };
+      }
+      case 'heartRate': {
+        const bpm = parseNumber(heartRateValue, LIMITS.heartRate);
+        if (bpm.error !== undefined) return { error: bpm.error };
+        return { save: () => addHeartRate({ timestamp, bpm: bpm.value, context: heartRateContext }) };
+      }
+      case 'bloodGlucose': {
+        const glucose = parseNumber(glucoseValue, GLUCOSE_LIMITS[glucoseUnit]);
+        if (glucose.error !== undefined) return { error: `${glucose.error} ${glucoseUnit}` };
+        return {
+          save: () =>
+            addBloodGlucose({
+              timestamp,
+              value: toMgDl(glucose.value, glucoseUnit),
+              mealContext: glucoseContext,
+            }),
+        };
+      }
+      case 'bloodOxygen': {
+        const spo2 = parseNumber(oxygenValue, LIMITS.spo2);
+        if (spo2.error !== undefined) return { error: spo2.error };
+        return { save: () => addBloodOxygen({ timestamp, spo2: spo2.value }) };
+      }
+      case 'stress': {
+        if (!stressLevel) return { error: 'Choose a level' };
+        return { save: () => addStress({ timestamp, level: stressLevel }) };
+      }
     }
-    setShowModal(false);
+  };
+
+  const handleSave = async () => {
+    const form = readForm();
+    if ('error' in form) {
+      setFormError(form.error);
+      return;
+    }
+    setFormError(undefined);
+    setSaving(true);
+    try {
+      await form.save();
+      setShowModal(false);
+    } catch (error) {
+      console.error('Error saving reading:', error);
+      setFormError('Could not save. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const renderModalContent = () => {
@@ -225,9 +249,18 @@ export default function HealthMetrics() {
       case 'bloodGlucose':
         return (
           <>
+            <SegmentedButtons
+              value={glucoseUnit}
+              onValueChange={(value) => updatePreferences({ glucoseUnit: value as GlucoseUnit })}
+              buttons={[
+                { value: 'mg/dL', label: 'mg/dL' },
+                { value: 'mmol/L', label: 'mmol/L' },
+              ]}
+              style={styles.segmentedButtons}
+            />
             <TextInput
               mode="outlined"
-              label="Blood Glucose (mg/dL)"
+              label={`Blood Glucose (${glucoseUnit})`}
               value={glucoseValue}
               onChangeText={setGlucoseValue}
               keyboardType="numeric"
@@ -358,8 +391,8 @@ export default function HealthMetrics() {
           {/* Blood Glucose */}
           <MetricCard
             title="Blood Glucose"
-            value={latestGlucose?.value || '--'}
-            unit="mg/dL"
+            value={latestGlucose ? fromMgDl(latestGlucose.value, glucoseUnit) : '--'}
+            unit={glucoseUnit}
             icon="water"
             iconColor={themeColors.accent.glucose}
             subtitle={latestGlucose ? latestGlucose.mealContext.replace('_', ' ') : 'No readings'}
@@ -440,125 +473,39 @@ export default function HealthMetrics() {
         </Card.Content>
       </Card>
 
-      {/* Advanced metrics section */}
       <Text
         variant="titleMedium"
         style={[styles.sectionTitle, { color: colors.text }]}
       >
-        Advanced Lab Metrics
+        History & Trends
       </Text>
 
-      <View style={styles.advancedMetrics}>
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="shield-check"
-                size={24}
-                color={themeColors.accent.steps}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              Antioxidant Index
+      <Card style={[styles.stressCard, { backgroundColor: colors.card }]}>
+        {HISTORY_METRICS.map((metric) => (
+          <TouchableOpacity
+            key={metric}
+            onPress={() => navigation.navigate('History', { metric })}
+            style={styles.historyRow}
+          >
+            <Text variant="bodyLarge" style={{ color: colors.text }}>
+              {HISTORY_TITLES[metric]}
             </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="molecule"
-                size={24}
-                color={themeColors.accent.sleep}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              AGEs Index
-            </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="chart-line-variant"
-                size={24}
-                color={themeColors.accent.water}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              Vascular Load
-            </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-      </View>
+            <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+          </TouchableOpacity>
+        ))}
+      </Card>
 
       {/* Entry modal */}
-      <Portal>
-        <Modal
-          visible={showModal}
-          onDismiss={() => setShowModal(false)}
-          contentContainerStyle={[
-            styles.modal,
-            { backgroundColor: colors.surface },
-          ]}
-        >
-          <Text
-            variant="titleLarge"
-            style={[styles.modalTitle, { color: colors.text }]}
-          >
-            {getModalTitle()}
-          </Text>
-
+      <FormModal visible={showModal} onDismiss={() => setShowModal(false)} title={getModalTitle()}>
           {renderModalContent()}
+          {!!formError && <HelperText type="error">{formError}</HelperText>}
 
           <View style={styles.modalButtons}>
             <Button
               mode="text"
               onPress={() => setShowModal(false)}
               textColor={colors.textSecondary}
-              disabled={bpSaving}
+              disabled={saving}
             >
               Cancel
             </Button>
@@ -566,9 +513,9 @@ export default function HealthMetrics() {
               mode="contained"
               onPress={handleSave}
               buttonColor={themeColors.primary.main}
-              loading={bpSaving}
+              loading={saving}
               disabled={
-                bpSaving ||
+                saving ||
                 (activeMetric === 'bloodPressure' && (!systolicValue || !diastolicValue)) ||
                 (activeMetric === 'heartRate' && !heartRateValue) ||
                 (activeMetric === 'bloodGlucose' && !glucoseValue) ||
@@ -579,8 +526,7 @@ export default function HealthMetrics() {
               Save
             </Button>
           </View>
-        </Modal>
-      </Portal>
+      </FormModal>
     </ScrollView>
   );
 }
@@ -648,39 +594,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 6,
   },
-  advancedMetrics: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  advancedCard: {
-    flex: 1,
-    borderRadius: 16,
-  },
-  advancedContent: {
-    paddingVertical: 4,
-  },
-  advancedHeader: {
+  historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  advancedTitle: {
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  advancedValue: {
-    fontWeight: '600',
-  },
-  modal: {
-    margin: 20,
-    padding: 24,
-    borderRadius: 20,
-  },
-  modalTitle: {
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   input: {
     marginBottom: 16,

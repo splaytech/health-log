@@ -1,174 +1,166 @@
-import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Card, TextInput, Button, Text } from 'react-native-paper';
-import { database } from '../database';
+import React, { useEffect, useMemo, useState } from 'react';
+import { SectionList, StyleSheet, View } from 'react-native';
+import { Button, Card, HelperText, Text, TextInput } from 'react-native-paper';
 import { Q } from '@nozbe/watermelondb';
+import { format } from 'date-fns';
+import { database } from '../database';
 import Food from '../database/models/Food';
-import { format, startOfDay } from 'date-fns';
-import { fromDateKey, toDateKey } from '../utils/dates';
+import { DeleteButton } from '../components/ui/DeleteButton';
+import { useTheme, colors as themeColors } from '../context/ThemeContext';
+import { groupByDay } from '../utils/dates';
+import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function FoodScreen() {
+  const { colors } = useTheme();
   const [entries, setEntries] = useState<Food[]>([]);
   const [description, setDescription] = useState('');
   const [calories, setCalories] = useState('');
+  const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    loadEntries();
-
-    const subscription = database.collections
+    const subscription = database
       .get<Food>('food')
       .query(Q.sortBy('timestamp', Q.desc))
       .observe()
       .subscribe(setEntries);
-
     return () => subscription.unsubscribe();
   }, []);
 
-  const loadEntries = async () => {
-    const data = await database.collections
-      .get<Food>('food')
-      .query(Q.sortBy('timestamp', Q.desc))
-      .fetch();
-    setEntries(data);
-  };
+  const sections = useMemo(() => groupByDay(entries), [entries]);
 
   const handleSubmit = async () => {
-    if (!description) return;
+    const parsed = calories.trim() ? parseNumber(calories, LIMITS.calories) : undefined;
+    if (parsed?.error) {
+      setError(parsed.error);
+      return;
+    }
 
     setLoading(true);
+    setError(undefined);
     try {
       await database.write(async () => {
-        await database.collections.get<Food>('food').create((record) => {
+        await database.get<Food>('food').create((record) => {
           record.timestamp = Date.now();
-          record.description = description;
-          record.calories = calories ? parseInt(calories) : undefined;
+          record.description = description.trim();
+          record.calories = parsed?.value;
           record.source = 'manual';
         });
       });
-
       setDescription('');
       setCalories('');
-    } catch (error) {
-      console.error('Error creating food entry:', error);
+    } catch (e) {
+      console.error('Error creating food entry:', e);
+      setError('Could not save. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Group entries by date
-  const groupedEntries: { [key: string]: Food[] } = {};
-  entries.forEach((entry) => {
-    const dateKey = toDateKey(new Date(entry.timestamp));
-    if (!groupedEntries[dateKey]) {
-      groupedEntries[dateKey] = [];
-    }
-    groupedEntries[dateKey].push(entry);
-  });
+  const inputColors = {
+    outlineColor: colors.border,
+    activeOutlineColor: themeColors.primary.main,
+    textColor: colors.text,
+  };
 
   return (
-    <ScrollView style={styles.container}>
-      <Text variant="headlineMedium" style={styles.title}>
-        Food Log
-      </Text>
-
-      <Card style={styles.card}>
-        <Card.Content>
-          <TextInput
-            label="Description"
-            value={description}
-            onChangeText={setDescription}
-            mode="outlined"
-            multiline
-            numberOfLines={3}
-            style={styles.inputFull}
-          />
-
-          <TextInput
-            label="Calories (optional)"
-            value={calories}
-            onChangeText={setCalories}
-            keyboardType="numeric"
-            mode="outlined"
-            style={styles.inputFull}
-          />
-
-          <Button
-            mode="contained"
-            onPress={handleSubmit}
-            loading={loading}
-            disabled={!description || loading}
-          >
-            Add Entry
-          </Button>
-        </Card.Content>
-      </Card>
-
-      <Text variant="titleMedium" style={styles.subtitle}>
-        History
-      </Text>
-
-      {Object.keys(groupedEntries)
-        .sort()
-        .reverse()
-        .map((dateKey) => (
-          <View key={dateKey}>
-            <Text variant="titleSmall" style={styles.dateHeader}>
-              {format(fromDateKey(dateKey), 'EEEE, MMMM d, yyyy')}
+    <SectionList
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      stickySectionHeadersEnabled={false}
+      sections={sections}
+      keyExtractor={(entry) => entry.id}
+      ListHeaderComponent={
+        <Card style={[styles.card, { backgroundColor: colors.card }]}>
+          <Card.Content>
+            <TextInput
+              label="What did you eat?"
+              value={description}
+              onChangeText={setDescription}
+              mode="outlined"
+              style={styles.input}
+              {...inputColors}
+            />
+            <TextInput
+              label="Calories (optional)"
+              value={calories}
+              onChangeText={setCalories}
+              keyboardType="numeric"
+              mode="outlined"
+              {...inputColors}
+            />
+            <HelperText type="error" visible={!!error}>
+              {error}
+            </HelperText>
+            <Button
+              mode="contained"
+              onPress={handleSubmit}
+              loading={loading}
+              disabled={!description.trim() || loading}
+            >
+              Add Food
+            </Button>
+          </Card.Content>
+        </Card>
+      }
+      ListEmptyComponent={
+        <Text style={[styles.empty, { color: colors.textSecondary }]}>Nothing logged yet</Text>
+      }
+      renderSectionHeader={({ section }) => (
+        <Text variant="titleSmall" style={[styles.dateHeader, { color: colors.text }]}>
+          {format(section.date, 'EEEE, MMMM d, yyyy')}
+        </Text>
+      )}
+      renderItem={({ item }) => (
+        <View style={[styles.item, { backgroundColor: colors.card }]}>
+          <View style={styles.itemText}>
+            <Text variant="bodyLarge" style={{ color: colors.text }}>
+              {item.description}
             </Text>
-            {groupedEntries[dateKey].map((entry) => (
-              <Card key={entry.id} style={styles.listCard}>
-                <Card.Content>
-                  <Text variant="bodyLarge">{entry.description}</Text>
-                  {entry.calories && (
-                    <Text variant="bodyMedium" style={styles.calories}>
-                      {entry.calories} calories
-                    </Text>
-                  )}
-                  <Text variant="bodySmall" style={styles.timestamp}>
-                    {format(new Date(entry.timestamp), 'h:mm a')}
-                  </Text>
-                </Card.Content>
-              </Card>
-            ))}
+            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
+              {item.calories ? `${item.calories.toLocaleString()} kcal • ` : ''}
+              {format(item.timestamp, 'h:mm a')}
+            </Text>
           </View>
-        ))}
-    </ScrollView>
+          <DeleteButton table="food" id={item.id} label={item.description} />
+        </View>
+      )}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  content: {
     padding: 16,
-  },
-  title: {
-    marginBottom: 16,
-  },
-  subtitle: {
-    marginTop: 16,
-    marginBottom: 8,
+    paddingBottom: 48,
   },
   card: {
-    marginBottom: 16,
-  },
-  listCard: {
+    borderRadius: 16,
     marginBottom: 8,
   },
-  inputFull: {
+  input: {
     marginBottom: 12,
+  },
+  empty: {
+    textAlign: 'center',
+    marginTop: 32,
   },
   dateHeader: {
     marginTop: 16,
     marginBottom: 8,
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
-  calories: {
-    marginTop: 4,
-    color: '#0078d4',
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingVertical: 8,
+    marginBottom: 8,
   },
-  timestamp: {
-    opacity: 0.7,
-    marginTop: 4,
+  itemText: {
+    flex: 1,
   },
 });

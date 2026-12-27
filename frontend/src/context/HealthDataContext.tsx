@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { database } from '../database';
 import { importLegacyData } from '../database/importLegacyData';
@@ -99,6 +100,7 @@ interface HealthDataContextType {
   // Blood Pressure
   bloodPressureReadings: BloodPressureReading[];
   latestBloodPressure: BloodPressureReading | null;
+  addBloodPressure: (reading: Omit<BloodPressureReading, 'id'>) => Promise<void>;
 
   // Blood Glucose
   bloodGlucoseReadings: BloodGlucoseReading[];
@@ -125,7 +127,11 @@ interface HealthDataContextType {
   // Activity
   activityData: ActivityData[];
   updateActivityData: (data: ActivityData) => Promise<void>;
-  getTodayActivity: () => ActivityData | null;
+  getActivity: (dateKey: string) => ActivityData | null;
+  deleteActivity: (dateKey: string) => Promise<void>;
+
+  // Today's date as YYYY-MM-DD. Changes at midnight and when the app reopens.
+  todayKey: string;
 
   // Water tracking from DB
   todayWaterIntake: number;
@@ -161,6 +167,26 @@ interface HealthDataProviderProps {
 
 export function HealthDataProvider({ children }: HealthDataProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
+
+  // Update every minute and on resume, so "5m ago" and today's totals stay right
+  const [now, setNow] = useState(() => new Date());
+  const todayKey = toDateKey(now);
+
+  useEffect(() => {
+    const update = () => setNow(new Date());
+    const timer = setInterval(update, 60000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') update();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    loadTodayWaterAndFood();
+  }, [todayKey]);
 
   const [bloodPressureReadings, setBloodPressureReadings] = useState<BloodPressureReading[]>([]);
   const latestBloodPressure = bloodPressureReadings[0] ?? null;
@@ -212,7 +238,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
 
       const loaded = [
         watch(
-          newestFirst<BloodPressure>('blood_pressure').extend(Q.take(50)).observe(),
+          newestFirst<BloodPressure>('blood_pressure').observe(),
           ({ id, timestamp, systolic, diastolic, pulse, note }) => ({
             id, timestamp, systolic, diastolic, pulse, note,
           }),
@@ -303,6 +329,17 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     } catch (error) {
       console.error('Error loading water/food data:', error);
     }
+  };
+
+  const addBloodPressure = async (reading: Omit<BloodPressureReading, 'id'>) => {
+    await createRecord<BloodPressure>('blood_pressure', (record) => {
+      record.timestamp = reading.timestamp;
+      record.systolic = reading.systolic;
+      record.diastolic = reading.diastolic;
+      record.pulse = reading.pulse;
+      record.note = reading.note;
+      record.source = 'manual';
+    });
   };
 
   const addBloodGlucose = async (reading: Omit<BloodGlucoseReading, 'id'>) => {
@@ -400,14 +437,25 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     });
   };
 
-  const getTodayActivity = useCallback(() => {
-    const today = toDateKey(new Date());
-    return activityData.find(a => a.date === today) || null;
-  }, [activityData]);
+  const getActivity = useCallback(
+    (dateKey: string) => activityData.find((day) => day.date === dateKey) || null,
+    [activityData]
+  );
+
+  const deleteActivity = async (dateKey: string) => {
+    await database.write(async () => {
+      const records = await database
+        .get<Activity>('activity')
+        .query(Q.where('date', dateKey))
+        .fetch();
+      await database.batch(records.map((record) => record.prepareDestroyPermanently()));
+    });
+  };
 
   const value: HealthDataContextType = {
     bloodPressureReadings,
     latestBloodPressure,
+    addBloodPressure,
     bloodGlucoseReadings,
     addBloodGlucose,
     heartRateReadings,
@@ -422,7 +470,9 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     getWeekMoods,
     activityData,
     updateActivityData,
-    getTodayActivity,
+    getActivity,
+    deleteActivity,
+    todayKey,
     todayWaterIntake,
     todayFoodEntries,
     todayCalories,

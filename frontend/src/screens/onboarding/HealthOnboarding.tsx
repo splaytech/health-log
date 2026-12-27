@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, Animated } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, StyleSheet, Animated } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { WelcomeScreen } from './WelcomeScreen';
 import { GoalsScreen } from './GoalsScreen';
@@ -43,6 +43,15 @@ export function HealthOnboarding({ onComplete }: HealthOnboardingProps) {
   const handleBack = () => {
     animateTransition(() => setCurrentStep('welcome'));
   };
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (currentStep === 'welcome') return false;
+      handleBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [currentStep]);
 
   return (
     <Animated.View

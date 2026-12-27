@@ -1,250 +1,223 @@
-import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Card, Button, Text, SegmentedButtons } from 'react-native-paper';
-import { database } from '../database';
+import React, { useEffect, useMemo, useState } from 'react';
+import { SectionList, StyleSheet, View } from 'react-native';
+import { Button, Card, HelperText, Text, TextInput } from 'react-native-paper';
 import { Q } from '@nozbe/watermelondb';
-import Water from '../database/models/Water';
 import { format } from 'date-fns';
-import { fromDateKey, toDateKey } from '../utils/dates';
+import { database } from '../database';
+import Water from '../database/models/Water';
+import { DeleteButton } from '../components/ui/DeleteButton';
+import { PillButton } from '../components/ui/PillButton';
+import { useTheme, colors as themeColors } from '../context/ThemeContext';
+import { useHealthData } from '../context/HealthDataContext';
+import { useUserPreferences } from '../context/UserPreferencesContext';
+import { groupByDay } from '../utils/dates';
+import { LIMITS, parseNumber } from '../utils/validation';
+
+const DRINK_TYPES = ['water', 'tea', 'coffee', 'juice', 'other'];
+const QUICK_AMOUNTS = [150, 250, 500, 1000];
 
 export default function WaterScreen() {
+  const { colors } = useTheme();
+  const { todayWaterIntake } = useHealthData();
+  const { preferences } = useUserPreferences();
   const [entries, setEntries] = useState<Water[]>([]);
-  const [todayTotal, setTodayTotal] = useState(0);
-  const [drinkType, setDrinkType] = useState<'water' | 'tea' | 'coffee' | 'juice' | 'other'>('water');
+  const [drinkType, setDrinkType] = useState('water');
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    loadEntries();
-
-    const subscription = database.collections
+    const subscription = database
       .get<Water>('water')
       .query(Q.sortBy('timestamp', Q.desc))
       .observe()
-      .subscribe((data) => {
-        setEntries(data);
-        calculateTodayTotal(data);
-      });
-
+      .subscribe(setEntries);
     return () => subscription.unsubscribe();
   }, []);
 
-  const loadEntries = async () => {
-    const data = await database.collections
-      .get<Water>('water')
-      .query(Q.sortBy('timestamp', Q.desc))
-      .fetch();
-    setEntries(data);
-    calculateTodayTotal(data);
-  };
-
-  const calculateTodayTotal = (data: Water[]) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayTimestamp = today.getTime();
-
-    const todayEntries = data.filter((e) => e.timestamp >= todayTimestamp);
-    const total = todayEntries.reduce((sum, e) => sum + e.amountMl, 0);
-    setTodayTotal(total);
-  };
+  const sections = useMemo(() => groupByDay(entries), [entries]);
 
   const addWater = async (amountMl: number) => {
     setLoading(true);
+    setError(undefined);
     try {
       await database.write(async () => {
-        await database.collections.get<Water>('water').create((record) => {
+        await database.get<Water>('water').create((record) => {
           record.timestamp = Date.now();
           record.amountMl = amountMl;
           record.type = drinkType;
           record.source = 'manual';
         });
       });
-    } catch (error) {
-      console.error('Error adding water entry:', error);
+      setAmount('');
+    } catch (e) {
+      console.error('Error adding water entry:', e);
+      setError('Could not save. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Group entries by date
-  const groupedEntries: { [key: string]: Water[] } = {};
-  entries.forEach((entry) => {
-    const dateKey = toDateKey(new Date(entry.timestamp));
-    if (!groupedEntries[dateKey]) {
-      groupedEntries[dateKey] = [];
+  const addCustomAmount = () => {
+    const parsed = parseNumber(amount, LIMITS.waterMl);
+    if (parsed.error !== undefined) {
+      setError(parsed.error);
+    } else {
+      addWater(parsed.value);
     }
-    groupedEntries[dateKey].push(entry);
-  });
+  };
 
   return (
-    <ScrollView style={styles.container}>
-      <Text variant="headlineMedium" style={styles.title}>
-        Water Intake
-      </Text>
+    <SectionList
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      stickySectionHeadersEnabled={false}
+      sections={sections}
+      keyExtractor={(entry) => entry.id}
+      ListHeaderComponent={
+        <Card style={[styles.card, { backgroundColor: colors.card }]}>
+          <Card.Content>
+            <Text variant="labelMedium" style={{ color: colors.textSecondary }}>
+              Today
+            </Text>
+            <Text variant="displaySmall" style={{ color: themeColors.accent.water }}>
+              {todayWaterIntake.toLocaleString()} ml
+            </Text>
+            <Text variant="bodySmall" style={[styles.goal, { color: colors.textSecondary }]}>
+              Goal: {preferences.activityGoals.dailyWaterMl.toLocaleString()} ml
+            </Text>
 
-      <Card style={styles.card}>
-        <Card.Content>
-          <Text variant="labelMedium" style={styles.label}>
-            Today's Total
-          </Text>
-          <Text variant="displayLarge" style={styles.total}>
-            {todayTotal} ml
-          </Text>
-          <Text variant="bodyMedium" style={styles.liters}>
-            {(todayTotal / 1000).toFixed(2)} liters
-          </Text>
-        </Card.Content>
-      </Card>
-
-      <Card style={styles.card}>
-        <Card.Content>
-          <Text variant="labelMedium" style={styles.label}>
-            Drink Type
-          </Text>
-          <SegmentedButtons
-            value={drinkType}
-            onValueChange={(value) => setDrinkType(value as typeof drinkType)}
-            buttons={[
-              { value: 'water', label: 'Water' },
-              { value: 'tea', label: 'Tea' },
-              { value: 'coffee', label: 'Coffee' },
-              { value: 'juice', label: 'Juice' },
-              { value: 'other', label: 'Other' },
-            ]}
-            style={styles.segmented}
-          />
-
-          <Text variant="labelMedium" style={styles.label}>
-            Quick Add
-          </Text>
-          <View style={styles.buttonGrid}>
-            <Button
-              mode="contained-tonal"
-              onPress={() => addWater(250)}
-              disabled={loading}
-              style={styles.quickButton}
-            >
-              250 ml
-            </Button>
-            <Button
-              mode="contained-tonal"
-              onPress={() => addWater(500)}
-              disabled={loading}
-              style={styles.quickButton}
-            >
-              500 ml
-            </Button>
-            <Button
-              mode="contained-tonal"
-              onPress={() => addWater(750)}
-              disabled={loading}
-              style={styles.quickButton}
-            >
-              750 ml
-            </Button>
-            <Button
-              mode="contained-tonal"
-              onPress={() => addWater(1000)}
-              disabled={loading}
-              style={styles.quickButton}
-            >
-              1 L
-            </Button>
-          </View>
-        </Card.Content>
-      </Card>
-
-      <Text variant="titleMedium" style={styles.subtitle}>
-        History
-      </Text>
-
-      {Object.keys(groupedEntries)
-        .sort()
-        .reverse()
-        .map((dateKey) => {
-          const dailyTotal = groupedEntries[dateKey].reduce((sum, e) => sum + e.amountMl, 0);
-          return (
-            <View key={dateKey}>
-              <Text variant="titleSmall" style={styles.dateHeader}>
-                {format(fromDateKey(dateKey), 'EEEE, MMMM d, yyyy')} - {dailyTotal} ml
-              </Text>
-              {groupedEntries[dateKey].map((entry) => (
-                <Card key={entry.id} style={styles.listCard}>
-                  <Card.Content>
-                    <View style={styles.entryRow}>
-                      <Text variant="bodyLarge">{entry.amountMl} ml</Text>
-                      <Text variant="bodyMedium" style={styles.type}>
-                        {entry.type}
-                      </Text>
-                    </View>
-                    <Text variant="bodySmall" style={styles.timestamp}>
-                      {format(new Date(entry.timestamp), 'h:mm a')}
-                    </Text>
-                  </Card.Content>
-                </Card>
+            <View style={styles.types}>
+              {DRINK_TYPES.map((type) => (
+                <PillButton
+                  key={type}
+                  label={type.charAt(0).toUpperCase() + type.slice(1)}
+                  size="small"
+                  selected={drinkType === type}
+                  onPress={() => setDrinkType(type)}
+                />
               ))}
             </View>
-          );
-        })}
-    </ScrollView>
+
+            <View style={styles.buttonGrid}>
+              {QUICK_AMOUNTS.map((ml) => (
+                <Button
+                  key={ml}
+                  mode="outlined"
+                  onPress={() => addWater(ml)}
+                  disabled={loading}
+                  textColor={colors.text}
+                  style={styles.quickButton}
+                >
+                  {ml === 1000 ? '1 L' : `${ml} ml`}
+                </Button>
+              ))}
+            </View>
+
+            <View style={styles.customRow}>
+              <TextInput
+                label="Other amount (ml)"
+                value={amount}
+                onChangeText={setAmount}
+                keyboardType="numeric"
+                mode="outlined"
+                dense
+                style={styles.customInput}
+                outlineColor={colors.border}
+                activeOutlineColor={themeColors.primary.main}
+                textColor={colors.text}
+              />
+              <Button mode="contained" onPress={addCustomAmount} disabled={!amount || loading}>
+                Add
+              </Button>
+            </View>
+            {!!error && <HelperText type="error">{error}</HelperText>}
+          </Card.Content>
+        </Card>
+      }
+      ListEmptyComponent={
+        <Text style={[styles.empty, { color: colors.textSecondary }]}>Nothing logged yet</Text>
+      }
+      renderSectionHeader={({ section }) => (
+        <Text variant="titleSmall" style={[styles.dateHeader, { color: colors.text }]}>
+          {format(section.date, 'EEEE, MMMM d')} -{' '}
+          {section.data.reduce((sum, e) => sum + e.amountMl, 0).toLocaleString()} ml
+        </Text>
+      )}
+      renderItem={({ item }) => (
+        <View style={[styles.item, { backgroundColor: colors.card }]}>
+          <View style={styles.itemText}>
+            <Text variant="bodyLarge" style={{ color: colors.text }}>
+              {item.amountMl} ml
+            </Text>
+            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
+              {item.type.charAt(0).toUpperCase() + item.type.slice(1)} •{' '}
+              {format(item.timestamp, 'h:mm a')}
+            </Text>
+          </View>
+          <DeleteButton table="water" id={item.id} label={`${item.amountMl} ml ${item.type}`} />
+        </View>
+      )}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  content: {
     padding: 16,
-  },
-  title: {
-    marginBottom: 16,
-  },
-  subtitle: {
-    marginTop: 16,
-    marginBottom: 8,
+    paddingBottom: 48,
   },
   card: {
+    borderRadius: 16,
+    marginBottom: 8,
+  },
+  goal: {
     marginBottom: 16,
   },
-  listCard: {
-    marginBottom: 8,
-  },
-  label: {
-    marginBottom: 8,
-  },
-  total: {
-    marginBottom: 4,
-    color: '#0078d4',
-  },
-  liters: {
-    opacity: 0.7,
-  },
-  segmented: {
+  types: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 16,
   },
   buttonGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    marginBottom: 12,
   },
   quickButton: {
-    flex: 1,
+    flexGrow: 1,
     minWidth: '45%',
+  },
+  customRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  customInput: {
+    flex: 1,
+  },
+  empty: {
+    textAlign: 'center',
+    marginTop: 32,
   },
   dateHeader: {
     marginTop: 16,
     marginBottom: 8,
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
-  entryRow: {
+  item: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    borderRadius: 12,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingVertical: 8,
+    marginBottom: 8,
   },
-  type: {
-    textTransform: 'capitalize',
-    opacity: 0.7,
-  },
-  timestamp: {
-    opacity: 0.7,
-    marginTop: 4,
+  itemText: {
+    flex: 1,
   },
 });

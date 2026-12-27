@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView, Dimensions } from 'react-native';
-import { Text, Card, Button, TextInput, Portal, Modal } from 'react-native-paper';
+import { View, StyleSheet, ScrollView, Alert } from 'react-native';
+import { Text, Card, Button, HelperText, TextInput } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData, ActivityData } from '../context/HealthDataContext';
@@ -8,26 +8,44 @@ import { useUserPreferences } from '../context/UserPreferencesContext';
 import { ActivityRings } from '../components/ui/ProgressRing';
 import { WeekCalendar } from '../components/ui/WeekCalendar';
 import { format } from 'date-fns';
-import { toDateKey } from '../utils/dates';
+import { FormModal } from '../components/ui/FormModal';
+import { fromDateKey, toDateKey } from '../utils/dates';
+import { LIMITS, parseNumber } from '../utils/validation';
 
-const { width } = Dimensions.get('window');
+const ENTRY_LIMITS = {
+  steps: LIMITS.steps,
+  active: LIMITS.activeMinutes,
+  calories: LIMITS.calories,
+};
+
+const ENTRY_FIELDS = {
+  steps: 'steps',
+  active: 'activeMinutes',
+  calories: 'caloriesBurned',
+} as const;
 
 export default function Activity() {
   const { colors } = useTheme();
-  const { activityData, updateActivityData, getTodayActivity } = useHealthData();
+  const { updateActivityData, deleteActivity, getActivity, todayKey } = useHealthData();
   const { preferences } = useUserPreferences();
 
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [entryType, setEntryType] = useState<'steps' | 'active' | 'calories'>('steps');
   const [entryValue, setEntryValue] = useState('');
 
-  const todayActivity = getTodayActivity();
+  const [entryError, setEntryError] = useState<string>();
+
+  const [pickedKey, setPickedKey] = useState<string | null>(null); // null follows today
+  const selectedKey = pickedKey ?? todayKey;
+  const isToday = selectedKey === todayKey;
+  const dayLabel = isToday ? 'today' : format(fromDateKey(selectedKey), 'EEEE, MMMM d');
+  const dayActivity = getActivity(selectedKey);
   const goals = preferences.activityGoals;
 
   // Calculate progress percentages
-  const stepsProgress = ((todayActivity?.steps || 0) / goals.dailySteps) * 100;
-  const activeProgress = ((todayActivity?.activeMinutes || 0) / goals.dailyActiveMinutes) * 100;
-  const caloriesProgress = ((todayActivity?.caloriesBurned || 0) / goals.dailyCalories) * 100;
+  const stepsProgress = ((dayActivity?.steps || 0) / goals.dailySteps) * 100;
+  const activeProgress = ((dayActivity?.activeMinutes || 0) / goals.dailyActiveMinutes) * 100;
+  const caloriesProgress = ((dayActivity?.caloriesBurned || 0) / goals.dailyCalories) * 100;
 
   // Activity rings data
   const rings = [
@@ -35,43 +53,45 @@ export default function Activity() {
       progress: stepsProgress,
       color: themeColors.accent.steps,
       label: 'Steps',
-      value: todayActivity?.steps || 0,
+      value: dayActivity?.steps || 0,
       goal: goals.dailySteps,
     },
     {
       progress: activeProgress,
       color: themeColors.accent.activity,
       label: 'Active',
-      value: todayActivity?.activeMinutes || 0,
+      value: dayActivity?.activeMinutes || 0,
       goal: goals.dailyActiveMinutes,
     },
     {
       progress: caloriesProgress,
       color: themeColors.accent.calories,
       label: 'Calories',
-      value: todayActivity?.caloriesBurned || 0,
+      value: dayActivity?.caloriesBurned || 0,
       goal: goals.dailyCalories,
     },
   ];
 
   // Generate hourly data for bar chart
   const hourlyData = useMemo(() => {
-    const hours = todayActivity?.hourlySteps || Array(24).fill(0);
+    const hours = dayActivity?.hourlySteps || Array(24).fill(0);
     const maxSteps = Math.max(...hours, 1);
     return hours.map((steps, hour) => ({
       hour,
       steps,
       height: (steps / maxSteps) * 100,
     }));
-  }, [todayActivity]);
+  }, [dayActivity]);
 
   const handleAddEntry = async () => {
-    const value = parseInt(entryValue, 10);
-    if (isNaN(value) || value < 0) return;
+    const parsed = parseNumber(entryValue, ENTRY_LIMITS[entryType]);
+    if (parsed.error !== undefined) {
+      setEntryError(parsed.error);
+      return;
+    }
 
-    const today = toDateKey(new Date());
-    const currentActivity = todayActivity || {
-      date: today,
+    const current: ActivityData = dayActivity || {
+      date: selectedKey,
       steps: 0,
       activeMinutes: 0,
       caloriesBurned: 0,
@@ -80,28 +100,51 @@ export default function Activity() {
       hourlySteps: Array(24).fill(0),
       hourlyActiveMinutes: Array(24).fill(0),
     };
-
-    const updatedActivity: ActivityData = {
-      ...currentActivity,
-      [entryType === 'steps' ? 'steps' : entryType === 'active' ? 'activeMinutes' : 'caloriesBurned']:
-        currentActivity[entryType === 'steps' ? 'steps' : entryType === 'active' ? 'activeMinutes' : 'caloriesBurned'] + value,
-    };
-
-    // Update hourly data for current hour
-    if (entryType === 'steps') {
-      const currentHour = new Date().getHours();
-      updatedActivity.hourlySteps = [...currentActivity.hourlySteps];
-      updatedActivity.hourlySteps[currentHour] += value;
+    const field = ENTRY_FIELDS[entryType];
+    const total = current[field] + parsed.value;
+    const { label, max } = ENTRY_LIMITS[entryType];
+    if (total > max) {
+      setEntryError(`${label} for one day cannot be more than ${max.toLocaleString()}`);
+      return;
     }
 
-    await updateActivityData(updatedActivity);
-    setShowEntryModal(false);
-    setEntryValue('');
+    const updated: ActivityData = { ...current, [field]: total };
+    // The hour is only known for entries made on the day itself
+    if (entryType === 'steps' && isToday) {
+      const currentHour = new Date().getHours();
+      updated.hourlySteps = [...current.hourlySteps];
+      updated.hourlySteps[currentHour] += parsed.value;
+    }
+
+    try {
+      await updateActivityData(updated);
+      setShowEntryModal(false);
+      setEntryValue('');
+    } catch (error) {
+      console.error('Error saving activity:', error);
+      setEntryError('Could not save. Please try again.');
+    }
+  };
+
+  const confirmDeleteDay = () => {
+    Alert.alert('Delete activity?', `All activity for ${dayLabel} will be permanently deleted.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          deleteActivity(selectedKey).catch((error) => {
+            console.error('Error deleting activity:', error);
+            Alert.alert('Could not delete', 'Please try again.');
+          }),
+      },
+    ]);
   };
 
   const openEntryModal = (type: 'steps' | 'active' | 'calories') => {
     setEntryType(type);
     setEntryValue('');
+    setEntryError(undefined);
     setShowEntryModal(true);
   };
 
@@ -110,7 +153,7 @@ export default function Activity() {
       id: 'steps',
       icon: 'shoe-print',
       title: 'Steps',
-      value: todayActivity?.steps || 0,
+      value: dayActivity?.steps || 0,
       goal: goals.dailySteps,
       unit: 'steps',
       color: themeColors.accent.steps,
@@ -120,7 +163,7 @@ export default function Activity() {
       id: 'active',
       icon: 'timer-outline',
       title: 'Active Time',
-      value: todayActivity?.activeMinutes || 0,
+      value: dayActivity?.activeMinutes || 0,
       goal: goals.dailyActiveMinutes,
       unit: 'min',
       color: themeColors.accent.activity,
@@ -130,7 +173,7 @@ export default function Activity() {
       id: 'calories',
       icon: 'fire',
       title: 'Calories',
-      value: todayActivity?.caloriesBurned || 0,
+      value: dayActivity?.caloriesBurned || 0,
       goal: goals.dailyCalories,
       unit: 'kcal',
       color: themeColors.accent.calories,
@@ -148,7 +191,14 @@ export default function Activity() {
       </Text>
 
       {/* Week calendar */}
-      <WeekCalendar style={styles.calendar} />
+      <WeekCalendar
+        style={styles.calendar}
+        selectedDate={fromDateKey(selectedKey)}
+        onDateSelect={(date) => {
+          const key = toDateKey(date);
+          setPickedKey(key === todayKey ? null : key);
+        }}
+      />
 
       {/* Activity rings */}
       <Card style={[styles.ringsCard, { backgroundColor: colors.card }]}>
@@ -264,73 +314,32 @@ export default function Activity() {
                     },
                   ]}
                 />
-                {item.hour % 6 === 0 && (
-                  <Text variant="labelSmall" style={[styles.barLabel, { color: colors.textMuted }]}>
-                    {item.hour === 0 ? '12a' : item.hour === 12 ? '12p' : item.hour < 12 ? `${item.hour}a` : `${item.hour - 12}p`}
-                  </Text>
-                )}
               </View>
             ))}
           </View>
 
-          <View style={[styles.currentTimeIndicator, { left: `${(new Date().getHours() / 24) * 100}%` }]}>
-            <View style={[styles.currentTimeLine, { backgroundColor: themeColors.primary.main }]} />
+          <View style={styles.hourLabels}>
+            {['12a', '6a', '12p', '6p'].map((label) => (
+              <Text key={label} variant="labelSmall" style={[styles.barLabel, { color: colors.textMuted }]}>
+                {label}
+              </Text>
+            ))}
           </View>
         </Card.Content>
       </Card>
 
-      {/* Summary stats */}
-      <View style={styles.summaryGrid}>
-        <Card style={[styles.summaryCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.summaryContent}>
-            <MaterialCommunityIcons
-              name="map-marker-distance"
-              size={24}
-              color={themeColors.accent.water}
-            />
-            <Text variant="titleMedium" style={[styles.summaryValue, { color: colors.text }]}>
-              {(todayActivity?.distance || 0).toFixed(2)}
-            </Text>
-            <Text variant="labelSmall" style={{ color: colors.textSecondary }}>
-              km walked
-            </Text>
-          </Card.Content>
-        </Card>
-
-        <Card style={[styles.summaryCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.summaryContent}>
-            <MaterialCommunityIcons
-              name="stairs-up"
-              size={24}
-              color={themeColors.accent.heart}
-            />
-            <Text variant="titleMedium" style={[styles.summaryValue, { color: colors.text }]}>
-              {todayActivity?.floorsClimbed || 0}
-            </Text>
-            <Text variant="labelSmall" style={{ color: colors.textSecondary }}>
-              floors climbed
-            </Text>
-          </Card.Content>
-        </Card>
-      </View>
+      {dayActivity && (
+        <Button mode="text" icon="trash-can-outline" onPress={confirmDeleteDay} textColor={themeColors.status.error}>
+          Delete this day's activity
+        </Button>
+      )}
 
       {/* Entry modal */}
-      <Portal>
-        <Modal
-          visible={showEntryModal}
-          onDismiss={() => setShowEntryModal(false)}
-          contentContainerStyle={[
-            styles.modal,
-            { backgroundColor: colors.surface },
-          ]}
-        >
-          <Text
-            variant="titleLarge"
-            style={[styles.modalTitle, { color: colors.text }]}
-          >
-            Add {entryType === 'steps' ? 'Steps' : entryType === 'active' ? 'Active Time' : 'Calories'}
-          </Text>
-
+      <FormModal
+        visible={showEntryModal}
+        onDismiss={() => setShowEntryModal(false)}
+        title={`Add ${entryType === 'steps' ? 'Steps' : entryType === 'active' ? 'Active Time' : 'Calories'}`}
+      >
           <TextInput
             mode="outlined"
             label={entryType === 'steps' ? 'Number of steps' : entryType === 'active' ? 'Minutes' : 'Calories (kcal)'}
@@ -343,6 +352,8 @@ export default function Activity() {
             textColor={colors.text}
           />
 
+          {!!entryError && <HelperText type="error">{entryError}</HelperText>}
+
           <View style={styles.modalButtons}>
             <Button
               mode="text"
@@ -354,14 +365,13 @@ export default function Activity() {
             <Button
               mode="contained"
               onPress={handleAddEntry}
-              disabled={!entryValue || parseInt(entryValue, 10) <= 0}
+              disabled={!entryValue}
               buttonColor={themeColors.primary.main}
             >
               Add
             </Button>
           </View>
-        </Modal>
-      </Portal>
+      </FormModal>
     </ScrollView>
   );
 }
@@ -478,45 +488,12 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     marginBottom: 4,
   },
-  barLabel: {
-    fontSize: 9,
+  hourLabels: {
+    flexDirection: 'row',
     marginTop: 4,
   },
-  currentTimeIndicator: {
-    position: 'absolute',
-    bottom: 0,
-    height: '100%',
-  },
-  currentTimeLine: {
-    width: 2,
-    height: '100%',
-    opacity: 0.5,
-  },
-  summaryGrid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  summaryCard: {
+  barLabel: {
     flex: 1,
-    borderRadius: 16,
-  },
-  summaryContent: {
-    alignItems: 'center',
-    paddingVertical: 16,
-  },
-  summaryValue: {
-    fontWeight: '600',
-    marginVertical: 4,
-  },
-  modal: {
-    margin: 20,
-    padding: 24,
-    borderRadius: 20,
-  },
-  modalTitle: {
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 20,
   },
   input: {
     marginBottom: 20,

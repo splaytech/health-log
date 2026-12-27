@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { GlucoseUnit } from '../utils/glucose';
 
 // Health goal options from the onboarding flow
 export type HealthGoal =
@@ -68,6 +69,7 @@ const DEFAULT_ACTIVITY_GOALS: ActivityGoals = {
 export interface UserPreferences {
   healthGoals: HealthGoal[];
   activityGoals: ActivityGoals;
+  glucoseUnit: GlucoseUnit;
   reminderEnabled: boolean;
   reminderTime: string; // Format: "HH:mm"
   notificationsEnabled: boolean;
@@ -79,6 +81,7 @@ export interface UserPreferences {
 const DEFAULT_PREFERENCES: UserPreferences = {
   healthGoals: [],
   activityGoals: DEFAULT_ACTIVITY_GOALS,
+  glucoseUnit: 'mg/dL',
   reminderEnabled: false,
   reminderTime: '09:00',
   notificationsEnabled: false,
