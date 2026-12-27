@@ -12,6 +12,7 @@ import HeartRate from '../database/models/HeartRate';
 import Mood from '../database/models/Mood';
 import Stress from '../database/models/Stress';
 import Water from '../database/models/Water';
+import { toDateKey } from '../utils/dates';
 
 // Health metric types
 export interface BloodPressureReading {
@@ -364,7 +365,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
       const nextDate = new Date(date);
       nextDate.setDate(nextDate.getDate() + 1);
 
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = toDateKey(date);
       const dayMoods = moodEntries.filter(
         m => m.timestamp >= date.getTime() && m.timestamp < nextDate.getTime()
       );
@@ -400,7 +401,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
   };
 
   const getTodayActivity = useCallback(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDateKey(new Date());
     return activityData.find(a => a.date === today) || null;
   }, [activityData]);
 

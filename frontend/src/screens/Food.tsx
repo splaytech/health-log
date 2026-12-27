@@ -5,6 +5,7 @@ import { database } from '../database';
 import { Q } from '@nozbe/watermelondb';
 import Food from '../database/models/Food';
 import { format, startOfDay } from 'date-fns';
+import { fromDateKey, toDateKey } from '../utils/dates';
 
 export default function FoodScreen() {
   const [entries, setEntries] = useState<Food[]>([]);
@@ -58,7 +59,7 @@ export default function FoodScreen() {
   // Group entries by date
   const groupedEntries: { [key: string]: Food[] } = {};
   entries.forEach((entry) => {
-    const dateKey = format(new Date(entry.timestamp), 'yyyy-MM-dd');
+    const dateKey = toDateKey(new Date(entry.timestamp));
     if (!groupedEntries[dateKey]) {
       groupedEntries[dateKey] = [];
     }
@@ -113,7 +114,7 @@ export default function FoodScreen() {
         .map((dateKey) => (
           <View key={dateKey}>
             <Text variant="titleSmall" style={styles.dateHeader}>
-              {format(new Date(dateKey), 'EEEE, MMMM d, yyyy')}
+              {format(fromDateKey(dateKey), 'EEEE, MMMM d, yyyy')}
             </Text>
             {groupedEntries[dateKey].map((entry) => (
               <Card key={entry.id} style={styles.listCard}>

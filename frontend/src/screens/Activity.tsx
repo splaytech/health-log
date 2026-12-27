@@ -8,6 +8,7 @@ import { useUserPreferences } from '../context/UserPreferencesContext';
 import { ActivityRings } from '../components/ui/ProgressRing';
 import { WeekCalendar } from '../components/ui/WeekCalendar';
 import { format } from 'date-fns';
+import { toDateKey } from '../utils/dates';
 
 const { width } = Dimensions.get('window');
 
@@ -68,7 +69,7 @@ export default function Activity() {
     const value = parseInt(entryValue, 10);
     if (isNaN(value) || value < 0) return;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDateKey(new Date());
     const currentActivity = todayActivity || {
       date: today,
       steps: 0,

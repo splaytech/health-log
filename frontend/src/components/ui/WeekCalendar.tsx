@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTheme, colors as themeColors } from '../../context/ThemeContext';
+import { fromDateKey, toDateKey } from '../../utils/dates';
 
 interface DayData {
   date: Date;
@@ -41,7 +42,7 @@ export function WeekCalendar({
       const date = new Date(monday);
       date.setDate(monday.getDate() + i);
 
-      const dateString = date.toISOString().split('T')[0];
+      const dateString = toDateKey(date);
       const isToday = date.getTime() === today.getTime();
       const isSelected = selectedDate
         ? date.toDateString() === selectedDate.toDateString()
@@ -161,7 +162,7 @@ export function MoodWeekView({ weekMoods, style }: MoodWeekViewProps) {
 
       <View style={styles.moodDaysContainer}>
         {weekMoods.map((dayData, index) => {
-          const date = new Date(dayData.date);
+          const date = fromDateKey(dayData.date);
           const isToday = new Date().toDateString() === date.toDateString();
           const latestMood = dayData.moods[0]?.mood;
 

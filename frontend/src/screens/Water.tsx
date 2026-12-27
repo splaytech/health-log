@@ -5,6 +5,7 @@ import { database } from '../database';
 import { Q } from '@nozbe/watermelondb';
 import Water from '../database/models/Water';
 import { format } from 'date-fns';
+import { fromDateKey, toDateKey } from '../utils/dates';
 
 export default function WaterScreen() {
   const [entries, setEntries] = useState<Water[]>([]);
@@ -67,7 +68,7 @@ export default function WaterScreen() {
   // Group entries by date
   const groupedEntries: { [key: string]: Water[] } = {};
   entries.forEach((entry) => {
-    const dateKey = format(new Date(entry.timestamp), 'yyyy-MM-dd');
+    const dateKey = toDateKey(new Date(entry.timestamp));
     if (!groupedEntries[dateKey]) {
       groupedEntries[dateKey] = [];
     }
@@ -164,7 +165,7 @@ export default function WaterScreen() {
           return (
             <View key={dateKey}>
               <Text variant="titleSmall" style={styles.dateHeader}>
-                {format(new Date(dateKey), 'EEEE, MMMM d, yyyy')} - {dailyTotal} ml
+                {format(fromDateKey(dateKey), 'EEEE, MMMM d, yyyy')} - {dailyTotal} ml
               </Text>
               {groupedEntries[dateKey].map((entry) => (
                 <Card key={entry.id} style={styles.listCard}>
