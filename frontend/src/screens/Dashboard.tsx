@@ -1,11 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
-import { Card, Text, ActivityIndicator, Banner } from 'react-native-paper';
+import { Card, Text, ActivityIndicator } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useNavigation } from '@react-navigation/native';
 import { database } from '../database';
 import { Q } from '@nozbe/watermelondb';
-import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData } from '../context/HealthDataContext';
 import { useUserPreferences } from '../context/UserPreferencesContext';
@@ -22,7 +21,6 @@ const { width } = Dimensions.get('window');
 export default function Dashboard() {
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
-  const { isOnline } = useNetworkStatus();
   const { preferences } = useUserPreferences();
   const {
     latestBloodPressure,
@@ -151,20 +149,6 @@ export default function Dashboard() {
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
     >
-      {!isOnline && (
-        <Banner
-          visible={true}
-          icon={() => (
-            <MaterialCommunityIcons name="wifi-off" size={24} color={colors.text} />
-          )}
-          style={[styles.offlineBanner, { backgroundColor: colors.surfaceElevated }]}
-        >
-          <Text style={{ color: colors.textSecondary }}>
-            Offline Mode - Data will sync when online
-          </Text>
-        </Banner>
-      )}
-
       {/* Greeting */}
       <View style={styles.greeting}>
         <Text variant="headlineSmall" style={[styles.greetingText, { color: colors.text }]}>
@@ -346,10 +330,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  offlineBanner: {
-    marginBottom: 12,
-    borderRadius: 12,
   },
   greeting: {
     marginBottom: 20,

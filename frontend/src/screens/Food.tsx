@@ -43,7 +43,6 @@ export default function FoodScreen() {
           record.description = description;
           record.calories = calories ? parseInt(calories) : undefined;
           record.source = 'manual';
-          record.synced = false;
         });
       });
 

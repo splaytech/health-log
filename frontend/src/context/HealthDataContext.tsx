@@ -1,9 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { database } from '../database';
-import { Q } from '@nozbe/watermelondb';
+import { importLegacyData } from '../database/importLegacyData';
+import { Model, Q } from '@nozbe/watermelondb';
+import Activity from '../database/models/Activity';
+import BloodGlucose from '../database/models/BloodGlucose';
+import BloodOxygen from '../database/models/BloodOxygen';
 import BloodPressure from '../database/models/BloodPressure';
 import Food from '../database/models/Food';
+import HeartRate from '../database/models/HeartRate';
+import Mood from '../database/models/Mood';
+import Stress from '../database/models/Stress';
 import Water from '../database/models/Water';
 
 // Health metric types
@@ -92,29 +99,29 @@ interface HealthDataContextType {
   bloodPressureReadings: BloodPressureReading[];
   latestBloodPressure: BloodPressureReading | null;
 
-  // Blood Glucose (stored locally)
+  // Blood Glucose
   bloodGlucoseReadings: BloodGlucoseReading[];
   addBloodGlucose: (reading: Omit<BloodGlucoseReading, 'id'>) => Promise<void>;
 
-  // Heart Rate (stored locally)
+  // Heart Rate
   heartRateReadings: HeartRateReading[];
   addHeartRate: (reading: Omit<HeartRateReading, 'id'>) => Promise<void>;
 
-  // Stress (stored locally)
+  // Stress
   stressReadings: StressReading[];
   addStress: (reading: Omit<StressReading, 'id'>) => Promise<void>;
 
-  // Blood Oxygen (stored locally)
+  // Blood Oxygen
   bloodOxygenReadings: BloodOxygenReading[];
   addBloodOxygen: (reading: Omit<BloodOxygenReading, 'id'>) => Promise<void>;
 
-  // Mood (stored locally)
+  // Mood
   moodEntries: MoodEntry[];
   addMood: (entry: Omit<MoodEntry, 'id'>) => Promise<void>;
   getTodayMoods: () => MoodEntry[];
   getWeekMoods: () => { date: string; moods: MoodEntry[] }[];
 
-  // Activity (stored locally)
+  // Activity
   activityData: ActivityData[];
   updateActivityData: (data: ActivityData) => Promise<void>;
   getTodayActivity: () => ActivityData | null;
@@ -126,20 +133,24 @@ interface HealthDataContextType {
   todayFoodEntries: number;
   todayCalories: number;
 
-  // Refresh data
-  refreshData: () => Promise<void>;
   isLoading: boolean;
 }
 
-// Storage keys for local health data
-const STORAGE_KEYS = {
-  bloodGlucose: 'health_blood_glucose',
-  heartRate: 'health_heart_rate',
-  stress: 'health_stress',
-  bloodOxygen: 'health_blood_oxygen',
-  mood: 'health_mood',
-  activity: 'health_activity',
-};
+const newestFirst = <T extends Model>(table: string) =>
+  database.get<T>(table).query(Q.sortBy('timestamp', Q.desc));
+
+const createRecord = <T extends Model>(table: string, fill: (record: T) => void) =>
+  database.write(() => database.get<T>(table).create(fill));
+
+const ACTIVITY_COLUMNS = [
+  'steps',
+  'active_minutes',
+  'calories_burned',
+  'distance',
+  'floors_climbed',
+  'hourly_steps',
+  'hourly_active_minutes',
+];
 
 const HealthDataContext = createContext<HealthDataContextType | undefined>(undefined);
 
@@ -150,11 +161,9 @@ interface HealthDataProviderProps {
 export function HealthDataProvider({ children }: HealthDataProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
 
-  // Blood pressure from WatermelonDB
   const [bloodPressureReadings, setBloodPressureReadings] = useState<BloodPressureReading[]>([]);
-  const [latestBloodPressure, setLatestBloodPressure] = useState<BloodPressureReading | null>(null);
+  const latestBloodPressure = bloodPressureReadings[0] ?? null;
 
-  // Local storage health data
   const [bloodGlucoseReadings, setBloodGlucoseReadings] = useState<BloodGlucoseReading[]>([]);
   const [heartRateReadings, setHeartRateReadings] = useState<HeartRateReading[]>([]);
   const [stressReadings, setStressReadings] = useState<StressReading[]>([]);
@@ -168,70 +177,109 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
   const [todayCalories, setTodayCalories] = useState(0);
 
   useEffect(() => {
-    loadAllData();
-  }, []);
+    let cancelled = false;
+    const subscriptions: { unsubscribe: () => void }[] = [];
 
-  const loadAllData = async () => {
-    setIsLoading(true);
-    try {
-      await Promise.all([
-        loadBloodPressureFromDB(),
-        loadLocalHealthData(),
-        loadTodayWaterAndFood(),
-      ]);
-    } catch (error) {
-      console.error('Error loading health data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loadBloodPressureFromDB = async () => {
-    try {
-      const bpReadings = await database.collections
-        .get<BloodPressure>('blood_pressure')
-        .query(Q.sortBy('timestamp', Q.desc), Q.take(50))
-        .fetch();
-
-      const mapped: BloodPressureReading[] = bpReadings.map(bp => ({
-        id: bp.id,
-        timestamp: bp.timestamp,
-        systolic: bp.systolic,
-        diastolic: bp.diastolic,
-        pulse: bp.pulse,
-        note: bp.note,
-      }));
-
-      setBloodPressureReadings(mapped);
-      if (mapped.length > 0) {
-        setLatestBloodPressure(mapped[0]);
+    const start = async () => {
+      try {
+        await importLegacyData(database, AsyncStorage);
+      } catch (error) {
+        console.error('Error importing older data:', error);
       }
-    } catch (error) {
-      console.error('Error loading blood pressure:', error);
-    }
-  };
+      if (cancelled) return;
 
-  const loadLocalHealthData = async () => {
-    try {
-      const [glucose, hr, stress, oxygen, mood, activity] = await Promise.all([
-        AsyncStorage.getItem(STORAGE_KEYS.bloodGlucose),
-        AsyncStorage.getItem(STORAGE_KEYS.heartRate),
-        AsyncStorage.getItem(STORAGE_KEYS.stress),
-        AsyncStorage.getItem(STORAGE_KEYS.bloodOxygen),
-        AsyncStorage.getItem(STORAGE_KEYS.mood),
-        AsyncStorage.getItem(STORAGE_KEYS.activity),
-      ]);
+      // Keep each list in step with the database. Resolves once it has loaded.
+      const watch = <T extends Model, R>(
+        observable: ReturnType<ReturnType<typeof newestFirst<T>>['observe']>,
+        toReading: (record: T) => R,
+        setReadings: (readings: R[]) => void
+      ) =>
+        new Promise<void>((resolve) => {
+          subscriptions.push(
+            observable.subscribe({
+              next: (records) => {
+                setReadings(records.map(toReading));
+                resolve();
+              },
+              error: (error: unknown) => {
+                console.error('Error loading health data:', error);
+                resolve();
+              },
+            })
+          );
+        });
 
-      if (glucose) setBloodGlucoseReadings(JSON.parse(glucose));
-      if (hr) setHeartRateReadings(JSON.parse(hr));
-      if (stress) setStressReadings(JSON.parse(stress));
-      if (oxygen) setBloodOxygenReadings(JSON.parse(oxygen));
-      if (mood) setMoodEntries(JSON.parse(mood));
-      if (activity) setActivityData(JSON.parse(activity));
-    } catch (error) {
-      console.error('Error loading local health data:', error);
-    }
-  };
+      const loaded = [
+        watch(
+          newestFirst<BloodPressure>('blood_pressure').extend(Q.take(50)).observe(),
+          ({ id, timestamp, systolic, diastolic, pulse, note }) => ({
+            id, timestamp, systolic, diastolic, pulse, note,
+          }),
+          setBloodPressureReadings
+        ),
+        watch(
+          newestFirst<BloodGlucose>('blood_glucose').observe(),
+          ({ id, timestamp, value, mealContext, note }) => ({
+            id, timestamp, value, mealContext, note,
+          }),
+          setBloodGlucoseReadings
+        ),
+        watch(
+          newestFirst<HeartRate>('heart_rate').observe(),
+          ({ id, timestamp, bpm, context, note }) => ({ id, timestamp, bpm, context, note }),
+          setHeartRateReadings
+        ),
+        watch(
+          newestFirst<Stress>('stress').observe(),
+          ({ id, timestamp, level, note }) => ({ id, timestamp, level, note }),
+          setStressReadings
+        ),
+        watch(
+          newestFirst<BloodOxygen>('blood_oxygen').observe(),
+          ({ id, timestamp, spo2, note }) => ({ id, timestamp, spo2, note }),
+          setBloodOxygenReadings
+        ),
+        watch(
+          newestFirst<Mood>('mood').observe(),
+          ({ id, timestamp, mood, note }) => ({ id, timestamp, mood, note }),
+          setMoodEntries
+        ),
+        watch(
+          database
+            .get<Activity>('activity')
+            .query(Q.sortBy('date', Q.desc))
+            .observeWithColumns(ACTIVITY_COLUMNS),
+          (day): ActivityData => ({
+            date: day.date,
+            steps: day.steps,
+            activeMinutes: day.activeMinutes,
+            caloriesBurned: day.caloriesBurned,
+            distance: day.distance,
+            floorsClimbed: day.floorsClimbed,
+            hourlySteps: day.hourlySteps,
+            hourlyActiveMinutes: day.hourlyActiveMinutes,
+          }),
+          setActivityData
+        ),
+        loadTodayWaterAndFood(),
+      ];
+      subscriptions.push(
+        database.withChangesForTables(['water', 'food']).subscribe(() => {
+          loadTodayWaterAndFood();
+        })
+      );
+
+      await Promise.all(loaded);
+      if (!cancelled) setIsLoading(false);
+    };
+
+    start();
+
+    return () => {
+      cancelled = true;
+      subscriptions.forEach((s) => s.unsubscribe());
+    };
+  }, []);
 
   const loadTodayWaterAndFood = async () => {
     try {
@@ -256,69 +304,46 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     }
   };
 
-  // Save helper
-  const saveLocalData = async <T,>(key: string, data: T[]) => {
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify(data));
-    } catch (error) {
-      console.error('Error saving local data:', error);
-      throw error;
-    }
-  };
-
-  // Blood Glucose
   const addBloodGlucose = async (reading: Omit<BloodGlucoseReading, 'id'>) => {
-    const newReading: BloodGlucoseReading = {
-      ...reading,
-      id: Date.now().toString(),
-    };
-    const updated = [newReading, ...bloodGlucoseReadings].slice(0, 1000); // Keep last 1000
-    setBloodGlucoseReadings(updated);
-    await saveLocalData(STORAGE_KEYS.bloodGlucose, updated);
+    await createRecord<BloodGlucose>('blood_glucose', (record) => {
+      record.timestamp = reading.timestamp;
+      record.value = reading.value;
+      record.mealContext = reading.mealContext;
+      record.note = reading.note;
+    });
   };
 
-  // Heart Rate
   const addHeartRate = async (reading: Omit<HeartRateReading, 'id'>) => {
-    const newReading: HeartRateReading = {
-      ...reading,
-      id: Date.now().toString(),
-    };
-    const updated = [newReading, ...heartRateReadings].slice(0, 1000);
-    setHeartRateReadings(updated);
-    await saveLocalData(STORAGE_KEYS.heartRate, updated);
+    await createRecord<HeartRate>('heart_rate', (record) => {
+      record.timestamp = reading.timestamp;
+      record.bpm = reading.bpm;
+      record.context = reading.context;
+      record.note = reading.note;
+    });
   };
 
-  // Stress
   const addStress = async (reading: Omit<StressReading, 'id'>) => {
-    const newReading: StressReading = {
-      ...reading,
-      id: Date.now().toString(),
-    };
-    const updated = [newReading, ...stressReadings].slice(0, 1000);
-    setStressReadings(updated);
-    await saveLocalData(STORAGE_KEYS.stress, updated);
+    await createRecord<Stress>('stress', (record) => {
+      record.timestamp = reading.timestamp;
+      record.level = reading.level;
+      record.note = reading.note;
+    });
   };
 
-  // Blood Oxygen
   const addBloodOxygen = async (reading: Omit<BloodOxygenReading, 'id'>) => {
-    const newReading: BloodOxygenReading = {
-      ...reading,
-      id: Date.now().toString(),
-    };
-    const updated = [newReading, ...bloodOxygenReadings].slice(0, 1000);
-    setBloodOxygenReadings(updated);
-    await saveLocalData(STORAGE_KEYS.bloodOxygen, updated);
+    await createRecord<BloodOxygen>('blood_oxygen', (record) => {
+      record.timestamp = reading.timestamp;
+      record.spo2 = reading.spo2;
+      record.note = reading.note;
+    });
   };
 
-  // Mood
   const addMood = async (entry: Omit<MoodEntry, 'id'>) => {
-    const newEntry: MoodEntry = {
-      ...entry,
-      id: Date.now().toString(),
-    };
-    const updated = [newEntry, ...moodEntries].slice(0, 1000);
-    setMoodEntries(updated);
-    await saveLocalData(STORAGE_KEYS.mood, updated);
+    await createRecord<Mood>('mood', (record) => {
+      record.timestamp = entry.timestamp;
+      record.mood = entry.mood;
+      record.note = entry.note;
+    });
   };
 
   const getTodayMoods = useCallback(() => {
@@ -350,30 +375,34 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     return result;
   }, [moodEntries]);
 
-  // Activity
+  // Activity: one record per day
   const updateActivityData = async (data: ActivityData) => {
-    const existingIndex = activityData.findIndex(a => a.date === data.date);
-    let updated: ActivityData[];
+    const fill = (record: Activity) => {
+      record.date = data.date;
+      record.steps = data.steps;
+      record.activeMinutes = data.activeMinutes;
+      record.caloriesBurned = data.caloriesBurned;
+      record.distance = data.distance;
+      record.floorsClimbed = data.floorsClimbed;
+      record.hourlySteps = data.hourlySteps;
+      record.hourlyActiveMinutes = data.hourlyActiveMinutes;
+    };
 
-    if (existingIndex >= 0) {
-      updated = [...activityData];
-      updated[existingIndex] = data;
-    } else {
-      updated = [data, ...activityData].slice(0, 365); // Keep 1 year
-    }
-
-    setActivityData(updated);
-    await saveLocalData(STORAGE_KEYS.activity, updated);
+    await database.write(async () => {
+      const activity = database.get<Activity>('activity');
+      const [existing] = await activity.query(Q.where('date', data.date)).fetch();
+      if (existing) {
+        await existing.update(fill);
+      } else {
+        await activity.create(fill);
+      }
+    });
   };
 
   const getTodayActivity = useCallback(() => {
     const today = new Date().toISOString().split('T')[0];
     return activityData.find(a => a.date === today) || null;
   }, [activityData]);
-
-  const refreshData = async () => {
-    await loadAllData();
-  };
 
   const value: HealthDataContextType = {
     bloodPressureReadings,
@@ -396,7 +425,6 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     todayWaterIntake,
     todayFoodEntries,
     todayCalories,
-    refreshData,
     isLoading,
   };
 

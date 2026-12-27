@@ -7,7 +7,7 @@ import { GoalsScreen } from './GoalsScreen';
 type OnboardingStep = 'welcome' | 'goals';
 
 interface HealthOnboardingProps {
-  onComplete: () => void;
+  onComplete?: () => void;
 }
 
 export function HealthOnboarding({ onComplete }: HealthOnboardingProps) {
@@ -36,7 +36,7 @@ export function HealthOnboarding({ onComplete }: HealthOnboardingProps) {
     if (currentStep === 'welcome') {
       animateTransition(() => setCurrentStep('goals'));
     } else {
-      onComplete();
+      onComplete?.();
     }
   };
 

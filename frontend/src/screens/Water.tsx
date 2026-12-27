@@ -55,7 +55,6 @@ export default function WaterScreen() {
           record.amountMl = amountMl;
           record.type = drinkType;
           record.source = 'manual';
-          record.synced = false;
         });
       });
     } catch (error) {

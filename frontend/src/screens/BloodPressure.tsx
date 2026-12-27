@@ -47,7 +47,6 @@ export default function BloodPressureScreen() {
           record.pulse = pulse ? parseInt(pulse) : undefined;
           record.note = note || undefined;
           record.source = 'manual';
-          record.synced = false; // Will sync later
         });
       });
 

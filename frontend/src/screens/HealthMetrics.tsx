@@ -100,7 +100,6 @@ export default function HealthMetrics() {
                 record.diastolic = parseInt(diastolicValue, 10);
                 record.pulse = pulseValue ? parseInt(pulseValue, 10) : undefined;
                 record.source = 'manual';
-                record.synced = false;
               });
             });
           } catch (error) {
