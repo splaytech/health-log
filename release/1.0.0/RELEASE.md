@@ -18,8 +18,8 @@ every kind of entry, history, settings, the privacy page, and data kept after a
 restart. Not tested on a real phone or as installed from Google Play.
 
 ## Before public release
-1. Publish the privacy policy at a public address, choose its contact email, and
-   add the link to the app.
+1. Approve `privacy-policy.html`, publish it at a public address, and add the
+   link to the app.
 2. The account owner checks and submits the Play Console declarations.
 3. Add backup. In this version, uninstalling deletes all data.
 4. Known bug: splaytech/health-log#18, clipped text after changing font size

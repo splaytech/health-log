@@ -21,7 +21,7 @@ The app does not back up your data and asks Android not to include it in phone b
 Entries stay until you delete them. You can delete an entry with the bin icon next to it. Uninstalling the app, or clearing its storage in Android settings, deletes everything.
 
 ## Contact
-Health Log is made by Splay Tech Pty Ltd. For privacy questions, email **[CONTACT EMAIL TO BE CHOSEN]**.
+Health Log is made by Splay Tech Pty Ltd. For privacy questions, email support@splaytech.com.au.
 
 ## Not medical advice
 Health Log is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. It is a diary for readings you enter yourself. Ask a healthcare professional for medical advice, diagnosis or treatment.
