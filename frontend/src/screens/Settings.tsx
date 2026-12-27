@@ -5,12 +5,15 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import { useNavigation } from '@react-navigation/native';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
+import { useHealthSync } from '../context/HealthSyncContext';
 import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
   const navigation = useNavigation<any>();
   const { colors, isDark, toggleTheme } = useTheme();
   const { preferences, updatePreferences, resetPreferences } = useUserPreferences();
+
+  const { status, enabled: syncing } = useHealthSync();
 
   // Goal editing
   const [editingGoals, setEditingGoals] = useState(false);
@@ -115,6 +118,34 @@ export default function Settings() {
                 color={themeColors.primary.main}
               />
             )}
+          />
+        </View>
+      </List.Section>
+
+      <Divider style={{ backgroundColor: colors.border }} />
+
+      {/* Health Connect */}
+      <List.Section>
+        <List.Subheader style={{ color: colors.textSecondary }}>Automatic Tracking</List.Subheader>
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Health Connect"
+            description={
+              status === 'unavailable'
+                ? 'Not supported on this phone'
+                : syncing
+                  ? 'Connected'
+                  : 'Count steps and copy readings'
+            }
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="shoe-print" color={themeColors.accent.steps} />
+            )}
+            right={() => (
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+            )}
+            onPress={() => navigation.navigate('HealthSync')}
           />
         </View>
       </List.Section>

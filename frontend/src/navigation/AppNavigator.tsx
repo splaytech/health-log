@@ -1,5 +1,6 @@
-import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +15,8 @@ import Settings from '../screens/Settings';
 import Food from '../screens/Food';
 import Water from '../screens/Water';
 import About from '../screens/About';
+import HealthSync from '../screens/HealthSync';
+import health from '../../modules/health-connect';
 import MetricHistory from '../screens/MetricHistory';
 import { HISTORY_TITLES, type RootStackParamList } from './types';
 
@@ -110,9 +113,21 @@ function Tabs() {
 
 export default function AppNavigator() {
   const { navigationTheme, colors } = useTheme();
+  const navigation = useNavigationContainerRef<RootStackParamList>();
+
+  // Health Connect's privacy policy link opens the app. Show the policy then.
+  const showPrivacyIfAsked = () => {
+    if (navigation.isReady() && health.takePrivacyRequest()) navigation.navigate('About');
+  };
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') showPrivacyIfAsked();
+    });
+    return () => subscription.remove();
+  }, []);
 
   return (
-    <NavigationContainer theme={navigationTheme}>
+    <NavigationContainer ref={navigation} theme={navigationTheme} onReady={showPrivacyIfAsked}>
       <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: colors.surface },
@@ -124,6 +139,11 @@ export default function AppNavigator() {
         <Stack.Screen name="Food" component={Food} options={{ title: 'Food Log' }} />
         <Stack.Screen name="Water" component={Water} options={{ title: 'Water Intake' }} />
         <Stack.Screen name="About" component={About} options={{ title: 'Privacy & Safety' }} />
+        <Stack.Screen
+          name="HealthSync"
+          component={HealthSync}
+          options={{ title: 'Health Connect' }}
+        />
         <Stack.Screen
           name="History"
           component={MetricHistory}

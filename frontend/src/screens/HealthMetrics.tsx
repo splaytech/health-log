@@ -1,26 +1,22 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, HelperText, TextInput, SegmentedButtons } from 'react-native-paper';
+import { Text, Card } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData, METRIC_RANGES } from '../context/HealthDataContext';
 import { MetricCard, MetricStatus } from '../components/ui/MetricCard';
-import { StressLevelSelector } from '../components/ui/MoodSelector';
-import { FormModal } from '../components/ui/FormModal';
+import { LogDialog, type LogKind } from '../components/LogDialog';
 import { useNavigation } from '@react-navigation/native';
 import { useUserPreferences } from '../context/UserPreferencesContext';
 import { HISTORY_TITLES, type HistoryMetric } from '../navigation/types';
-import { fromMgDl, GLUCOSE_LIMITS, toMgDl, type GlucoseUnit } from '../utils/glucose';
-import { LIMITS, parseNumber } from '../utils/validation';
+import { fromMgDl } from '../utils/glucose';
 import { format } from 'date-fns';
-
-type MetricType = 'bloodPressure' | 'bloodGlucose' | 'heartRate' | 'stress' | 'bloodOxygen';
 
 const HISTORY_METRICS = Object.keys(HISTORY_TITLES) as HistoryMetric[];
 
 export default function HealthMetrics() {
   const navigation = useNavigation<any>();
-  const { preferences, updatePreferences } = useUserPreferences();
+  const { preferences } = useUserPreferences();
   const glucoseUnit = preferences.glucoseUnit;
   const { colors } = useTheme();
   const {
@@ -29,30 +25,9 @@ export default function HealthMetrics() {
     heartRateReadings,
     stressReadings,
     bloodOxygenReadings,
-    addBloodPressure,
-    addBloodGlucose,
-    addHeartRate,
-    addStress,
-    addBloodOxygen,
   } = useHealthData();
 
-  const [showModal, setShowModal] = useState(false);
-  const [activeMetric, setActiveMetric] = useState<MetricType>('heartRate');
-
-  // Form states
-  const [heartRateValue, setHeartRateValue] = useState('');
-  const [heartRateContext, setHeartRateContext] = useState<'resting' | 'active' | 'exercise' | 'sleep'>('resting');
-  const [glucoseValue, setGlucoseValue] = useState('');
-  const [glucoseContext, setGlucoseContext] = useState<'fasting' | 'before_meal' | 'after_meal' | 'bedtime'>('fasting');
-  const [oxygenValue, setOxygenValue] = useState('');
-  const [stressLevel, setStressLevel] = useState<number | undefined>();
-
-  // Blood pressure form states
-  const [systolicValue, setSystolicValue] = useState('');
-  const [diastolicValue, setDiastolicValue] = useState('');
-  const [pulseValue, setPulseValue] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string>();
+  const [logging, setLogging] = useState<LogKind | null>(null);
 
   // Get latest readings
   const latestGlucose = bloodGlucoseReadings[0];
@@ -85,248 +60,6 @@ export default function HealthMetrics() {
     return 'normal';
   };
 
-  const openEntryModal = (metric: MetricType) => {
-    setActiveMetric(metric);
-    setShowModal(true);
-    // Reset form values
-    setFormError(undefined);
-    setHeartRateValue('');
-    setGlucoseValue('');
-    setOxygenValue('');
-    setStressLevel(undefined);
-    setSystolicValue('');
-    setDiastolicValue('');
-    setPulseValue('');
-  };
-
-  // Checks the open form. Returns either an error message or how to save it.
-  const readForm = (): { error: string } | { save: () => Promise<void> } => {
-    const timestamp = Date.now();
-    switch (activeMetric) {
-      case 'bloodPressure': {
-        const systolic = parseNumber(systolicValue, LIMITS.systolic);
-        if (systolic.error !== undefined) return { error: systolic.error };
-        const diastolic = parseNumber(diastolicValue, LIMITS.diastolic);
-        if (diastolic.error !== undefined) return { error: diastolic.error };
-        if (systolic.value <= diastolic.value) {
-          return { error: 'Systolic must be higher than diastolic' };
-        }
-        const pulse = pulseValue.trim() ? parseNumber(pulseValue, LIMITS.pulse) : undefined;
-        if (pulse?.error !== undefined) return { error: pulse.error };
-        return {
-          save: () =>
-            addBloodPressure({
-              timestamp,
-              systolic: systolic.value,
-              diastolic: diastolic.value,
-              pulse: pulse?.value,
-            }),
-        };
-      }
-      case 'heartRate': {
-        const bpm = parseNumber(heartRateValue, LIMITS.heartRate);
-        if (bpm.error !== undefined) return { error: bpm.error };
-        return { save: () => addHeartRate({ timestamp, bpm: bpm.value, context: heartRateContext }) };
-      }
-      case 'bloodGlucose': {
-        const glucose = parseNumber(glucoseValue, GLUCOSE_LIMITS[glucoseUnit]);
-        if (glucose.error !== undefined) return { error: `${glucose.error} ${glucoseUnit}` };
-        return {
-          save: () =>
-            addBloodGlucose({
-              timestamp,
-              value: toMgDl(glucose.value, glucoseUnit),
-              mealContext: glucoseContext,
-            }),
-        };
-      }
-      case 'bloodOxygen': {
-        const spo2 = parseNumber(oxygenValue, LIMITS.spo2);
-        if (spo2.error !== undefined) return { error: spo2.error };
-        return { save: () => addBloodOxygen({ timestamp, spo2: spo2.value }) };
-      }
-      case 'stress': {
-        if (!stressLevel) return { error: 'Choose a level' };
-        return { save: () => addStress({ timestamp, level: stressLevel }) };
-      }
-    }
-  };
-
-  const handleSave = async () => {
-    const form = readForm();
-    if ('error' in form) {
-      setFormError(form.error);
-      return;
-    }
-    setFormError(undefined);
-    setSaving(true);
-    try {
-      await form.save();
-      setShowModal(false);
-    } catch (error) {
-      console.error('Error saving reading:', error);
-      setFormError('Could not save. Please try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const renderModalContent = () => {
-    switch (activeMetric) {
-      case 'bloodPressure':
-        return (
-          <>
-            <View style={styles.bpRow}>
-              <TextInput
-                mode="outlined"
-                label="Systolic"
-                value={systolicValue}
-                onChangeText={setSystolicValue}
-                keyboardType="numeric"
-                style={styles.bpInput}
-                outlineColor={colors.border}
-                activeOutlineColor={themeColors.primary.main}
-                textColor={colors.text}
-                placeholder="120"
-              />
-              <Text style={[styles.bpSlash, { color: colors.textMuted }]}>/</Text>
-              <TextInput
-                mode="outlined"
-                label="Diastolic"
-                value={diastolicValue}
-                onChangeText={setDiastolicValue}
-                keyboardType="numeric"
-                style={styles.bpInput}
-                outlineColor={colors.border}
-                activeOutlineColor={themeColors.primary.main}
-                textColor={colors.text}
-                placeholder="80"
-              />
-            </View>
-            <TextInput
-              mode="outlined"
-              label="Pulse (optional)"
-              value={pulseValue}
-              onChangeText={setPulseValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-              placeholder="72"
-            />
-          </>
-        );
-      case 'heartRate':
-        return (
-          <>
-            <TextInput
-              mode="outlined"
-              label="Heart Rate (bpm)"
-              value={heartRateValue}
-              onChangeText={setHeartRateValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-            />
-            <Text variant="labelMedium" style={[styles.contextLabel, { color: colors.textSecondary }]}>
-              Context
-            </Text>
-            <SegmentedButtons
-              value={heartRateContext}
-              onValueChange={(value) => setHeartRateContext(value as any)}
-              buttons={[
-                { value: 'resting', label: 'Resting' },
-                { value: 'active', label: 'Active' },
-                { value: 'exercise', label: 'Exercise' },
-              ]}
-              style={styles.segmentedButtons}
-            />
-          </>
-        );
-      case 'bloodGlucose':
-        return (
-          <>
-            <SegmentedButtons
-              value={glucoseUnit}
-              onValueChange={(value) => updatePreferences({ glucoseUnit: value as GlucoseUnit })}
-              buttons={[
-                { value: 'mg/dL', label: 'mg/dL' },
-                { value: 'mmol/L', label: 'mmol/L' },
-              ]}
-              style={styles.segmentedButtons}
-            />
-            <TextInput
-              mode="outlined"
-              label={`Blood Glucose (${glucoseUnit})`}
-              value={glucoseValue}
-              onChangeText={setGlucoseValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-            />
-            <Text variant="labelMedium" style={[styles.contextLabel, { color: colors.textSecondary }]}>
-              Meal Context
-            </Text>
-            <SegmentedButtons
-              value={glucoseContext}
-              onValueChange={(value) => setGlucoseContext(value as any)}
-              buttons={[
-                { value: 'fasting', label: 'Fasting' },
-                { value: 'before_meal', label: 'Before' },
-                { value: 'after_meal', label: 'After' },
-              ]}
-              style={styles.segmentedButtons}
-            />
-          </>
-        );
-      case 'bloodOxygen':
-        return (
-          <TextInput
-            mode="outlined"
-            label="Blood Oxygen (SpO2 %)"
-            value={oxygenValue}
-            onChangeText={setOxygenValue}
-            keyboardType="numeric"
-            style={styles.input}
-            outlineColor={colors.border}
-            activeOutlineColor={themeColors.primary.main}
-            textColor={colors.text}
-          />
-        );
-      case 'stress':
-        return (
-          <View style={styles.stressContainer}>
-            <Text variant="bodyMedium" style={[styles.stressPrompt, { color: colors.text }]}>
-              How stressed are you feeling?
-            </Text>
-            <StressLevelSelector
-              selectedLevel={stressLevel}
-              onLevelSelect={setStressLevel}
-              style={styles.stressSelector}
-            />
-          </View>
-        );
-      default:
-        return null;
-    }
-  };
-
-  const getModalTitle = () => {
-    switch (activeMetric) {
-      case 'bloodPressure': return 'Log Blood Pressure';
-      case 'heartRate': return 'Log Heart Rate';
-      case 'bloodGlucose': return 'Log Blood Glucose';
-      case 'bloodOxygen': return 'Log Blood Oxygen';
-      case 'stress': return 'Log Stress Level';
-      default: return 'Log Metric';
-    }
-  };
-
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
@@ -350,7 +83,7 @@ export default function HealthMetrics() {
             status={getBPStatus()}
             subtitle={latestBloodPressure?.pulse ? `Pulse: ${latestBloodPressure.pulse}` : undefined}
             lastUpdated={latestBloodPressure?.timestamp}
-            onPress={() => openEntryModal('bloodPressure')}
+            onPress={() => setLogging('bloodPressure')}
           />
 
           {/* Heart Rate */}
@@ -366,7 +99,7 @@ export default function HealthMetrics() {
             showProgressBar={true}
             subtitle="60-100 normal"
             lastUpdated={latestHeartRate?.timestamp}
-            onPress={() => openEntryModal('heartRate')}
+            onPress={() => setLogging('heartRate')}
           />
         </View>
 
@@ -385,7 +118,7 @@ export default function HealthMetrics() {
             showProgressBar={true}
             subtitle="95-100% normal"
             lastUpdated={latestOxygen?.timestamp}
-            onPress={() => openEntryModal('bloodOxygen')}
+            onPress={() => setLogging('bloodOxygen')}
           />
 
           {/* Blood Glucose */}
@@ -397,7 +130,7 @@ export default function HealthMetrics() {
             iconColor={themeColors.accent.glucose}
             subtitle={latestGlucose ? latestGlucose.mealContext.replace('_', ' ') : 'No readings'}
             lastUpdated={latestGlucose?.timestamp}
-            onPress={() => openEntryModal('bloodGlucose')}
+            onPress={() => setLogging('bloodGlucose')}
           />
         </View>
       </View>
@@ -412,7 +145,7 @@ export default function HealthMetrics() {
 
       <Card
         style={[styles.stressCard, { backgroundColor: colors.card }]}
-        onPress={() => openEntryModal('stress')}
+        onPress={() => setLogging('stress')}
       >
         <Card.Content>
           <View style={styles.stressHeader}>
@@ -495,38 +228,7 @@ export default function HealthMetrics() {
         ))}
       </Card>
 
-      {/* Entry modal */}
-      <FormModal visible={showModal} onDismiss={() => setShowModal(false)} title={getModalTitle()}>
-          {renderModalContent()}
-          {!!formError && <HelperText type="error">{formError}</HelperText>}
-
-          <View style={styles.modalButtons}>
-            <Button
-              mode="text"
-              onPress={() => setShowModal(false)}
-              textColor={colors.textSecondary}
-              disabled={saving}
-            >
-              Cancel
-            </Button>
-            <Button
-              mode="contained"
-              onPress={handleSave}
-              buttonColor={themeColors.primary.main}
-              loading={saving}
-              disabled={
-                saving ||
-                (activeMetric === 'bloodPressure' && (!systolicValue || !diastolicValue)) ||
-                (activeMetric === 'heartRate' && !heartRateValue) ||
-                (activeMetric === 'bloodGlucose' && !glucoseValue) ||
-                (activeMetric === 'bloodOxygen' && !oxygenValue) ||
-                (activeMetric === 'stress' && !stressLevel)
-              }
-            >
-              Save
-            </Button>
-          </View>
-      </FormModal>
+      <LogDialog kind={logging} onClose={() => setLogging(null)} />
     </ScrollView>
   );
 }
@@ -600,42 +302,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-  },
-  input: {
-    marginBottom: 16,
-  },
-  bpRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  bpInput: {
-    flex: 1,
-  },
-  bpSlash: {
-    fontSize: 24,
-    marginHorizontal: 12,
-    fontWeight: '300',
-  },
-  contextLabel: {
-    marginBottom: 8,
-  },
-  segmentedButtons: {
-    marginBottom: 20,
-  },
-  stressContainer: {
-    marginBottom: 20,
-  },
-  stressPrompt: {
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  stressSelector: {
-    marginBottom: 20,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
   },
 });

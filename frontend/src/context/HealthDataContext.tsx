@@ -11,6 +11,13 @@ import HeartRate from '../database/models/HeartRate';
 import Mood from '../database/models/Mood';
 import Stress from '../database/models/Stress';
 import Water from '../database/models/Water';
+import {
+  emptyDay,
+  isSynced,
+  mergeActivity,
+  type ActivityField,
+  type DayActivity,
+} from '../health/activity';
 import { toDateKey } from '../utils/dates';
 
 // Health metric types
@@ -27,7 +34,7 @@ export interface BloodGlucoseReading {
   id: string;
   timestamp: number;
   value: number; // mg/dL
-  mealContext: 'fasting' | 'before_meal' | 'after_meal' | 'bedtime';
+  mealContext: 'fasting' | 'before_meal' | 'after_meal' | 'bedtime' | 'general';
   note?: string;
 }
 
@@ -35,7 +42,7 @@ export interface HeartRateReading {
   id: string;
   timestamp: number;
   bpm: number;
-  context: 'resting' | 'active' | 'exercise' | 'sleep';
+  context: 'resting' | 'active' | 'exercise' | 'sleep' | 'hourly average';
   note?: string;
 }
 
@@ -58,17 +65,6 @@ export interface MoodEntry {
   timestamp: number;
   mood: 'happy' | 'fine' | 'neutral' | 'sad' | 'stressed';
   note?: string;
-}
-
-export interface ActivityData {
-  date: string; // YYYY-MM-DD
-  steps: number;
-  activeMinutes: number;
-  caloriesBurned: number;
-  distance: number; // km
-  floorsClimbed: number;
-  hourlySteps: number[]; // 24 entries for each hour
-  hourlyActiveMinutes: number[]; // 24 entries for each hour
 }
 
 // Metric ranges for color coding
@@ -123,10 +119,10 @@ interface HealthDataContextType {
   getWeekMoods: () => { date: string; moods: MoodEntry[] }[];
 
   // Activity
-  activityData: ActivityData[];
-  updateActivityData: (data: ActivityData) => Promise<void>;
-  getActivity: (dateKey: string) => ActivityData | null;
-  deleteActivity: (dateKey: string) => Promise<void>;
+  activityData: DayActivity[];
+  addActivity: (dateKey: string, field: ActivityField, amount: number) => Promise<void>;
+  getActivity: (dateKey: string) => DayActivity | null;
+  deleteActivity: (dateKey: string, includeSynced: boolean) => Promise<void>;
 
   // Today's date as YYYY-MM-DD. Changes at midnight and when the app reopens.
   todayKey: string;
@@ -194,7 +190,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
   const [stressReadings, setStressReadings] = useState<StressReading[]>([]);
   const [bloodOxygenReadings, setBloodOxygenReadings] = useState<BloodOxygenReading[]>([]);
   const [moodEntries, setMoodEntries] = useState<MoodEntry[]>([]);
-  const [activityData, setActivityData] = useState<ActivityData[]>([]);
+  const [activityData, setActivityData] = useState<DayActivity[]>([]);
 
   // Water and food from DB
   const [todayWaterIntake, setTodayWaterIntake] = useState(0);
@@ -229,21 +225,21 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
 
       const loaded = [
         watch(
-          newestFirst<BloodPressure>('blood_pressure').observe(),
+          newestFirst<BloodPressure>('blood_pressure').observeWithColumns(['timestamp', 'systolic', 'diastolic']),
           ({ id, timestamp, systolic, diastolic, pulse, note }) => ({
             id, timestamp, systolic, diastolic, pulse, note,
           }),
           setBloodPressureReadings
         ),
         watch(
-          newestFirst<BloodGlucose>('blood_glucose').observe(),
+          newestFirst<BloodGlucose>('blood_glucose').observeWithColumns(['timestamp', 'value', 'meal_context']),
           ({ id, timestamp, value, mealContext, note }) => ({
             id, timestamp, value, mealContext, note,
           }),
           setBloodGlucoseReadings
         ),
         watch(
-          newestFirst<HeartRate>('heart_rate').observe(),
+          newestFirst<HeartRate>('heart_rate').observeWithColumns(['bpm']),
           ({ id, timestamp, bpm, context, note }) => ({ id, timestamp, bpm, context, note }),
           setHeartRateReadings
         ),
@@ -253,7 +249,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
           setStressReadings
         ),
         watch(
-          newestFirst<BloodOxygen>('blood_oxygen').observe(),
+          newestFirst<BloodOxygen>('blood_oxygen').observeWithColumns(['timestamp', 'spo2']),
           ({ id, timestamp, spo2, note }) => ({ id, timestamp, spo2, note }),
           setBloodOxygenReadings
         ),
@@ -267,7 +263,8 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
             .get<Activity>('activity')
             .query(Q.sortBy('date', Q.desc))
             .observeWithColumns(ACTIVITY_COLUMNS),
-          (day): ActivityData => ({
+          (day) => ({
+            id: day.id,
             date: day.date,
             steps: day.steps,
             activeMinutes: day.activeMinutes,
@@ -277,7 +274,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
             hourlySteps: day.hourlySteps,
             hourlyActiveMinutes: day.hourlyActiveMinutes,
           }),
-          setActivityData
+          (days) => setActivityData(mergeActivity(days))
         ),
         loadTodayWaterAndFood(),
       ];
@@ -404,26 +401,31 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     return result;
   }, [moodEntries]);
 
-  // Activity: one record per day
-  const updateActivityData = async (data: ActivityData) => {
+  // Typed activity has one record per day, separate from the one Health Connect fills in
+  const addActivity = async (dateKey: string, field: ActivityField, amount: number) => {
+    const shown = getActivity(dateKey) ?? emptyDay(dateKey);
+    const total = shown[field] + amount;
     const fill = (record: Activity) => {
-      record.date = data.date;
-      record.steps = data.steps;
-      record.activeMinutes = data.activeMinutes;
-      record.caloriesBurned = data.caloriesBurned;
-      record.distance = data.distance;
-      record.floorsClimbed = data.floorsClimbed;
-      record.hourlySteps = data.hourlySteps;
-      record.hourlyActiveMinutes = data.hourlyActiveMinutes;
+      record[field] = total;
+      // The hour is only known for steps added on the day itself
+      if (field === 'steps') {
+        const hours = [...shown.hourlySteps];
+        if (dateKey === toDateKey(new Date())) hours[new Date().getHours()] += amount;
+        record.hourlySteps = hours;
+      }
     };
 
     await database.write(async () => {
       const activity = database.get<Activity>('activity');
-      const [existing] = await activity.query(Q.where('date', data.date)).fetch();
-      if (existing) {
-        await existing.update(fill);
+      const records = await activity.query(Q.where('date', dateKey)).fetch();
+      const typed = records.find((record) => !isSynced(record.id));
+      if (typed) {
+        await typed.update(fill);
       } else {
-        await activity.create(fill);
+        await activity.create((record) => {
+          Object.assign(record, emptyDay(dateKey));
+          fill(record);
+        });
       }
     });
   };
@@ -433,13 +435,14 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     [activityData]
   );
 
-  const deleteActivity = async (dateKey: string) => {
+  const deleteActivity = async (dateKey: string, includeSynced: boolean) => {
     await database.write(async () => {
       const records = await database
         .get<Activity>('activity')
         .query(Q.where('date', dateKey))
         .fetch();
-      await database.batch(records.map((record) => record.prepareDestroyPermanently()));
+      const chosen = records.filter((record) => includeSynced || !isSynced(record.id));
+      await database.batch(chosen.map((record) => record.prepareDestroyPermanently()));
     });
   };
 
@@ -460,7 +463,7 @@ export function HealthDataProvider({ children }: HealthDataProviderProps) {
     getTodayMoods,
     getWeekMoods,
     activityData,
-    updateActivityData,
+    addActivity,
     getActivity,
     deleteActivity,
     todayKey,

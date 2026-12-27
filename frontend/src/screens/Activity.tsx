@@ -1,39 +1,26 @@
 import React, { useState, useMemo } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Text, Card, Button, HelperText, TextInput } from 'react-native-paper';
+import { Text, Card, Button } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
-import { useHealthData, ActivityData } from '../context/HealthDataContext';
+import { useHealthData } from '../context/HealthDataContext';
+import { useHealthSync } from '../context/HealthSyncContext';
+import { LogDialog } from '../components/LogDialog';
+import { SyncBanner } from '../components/SyncBanner';
+import type { ActivityField } from '../health/activity';
 import { useUserPreferences } from '../context/UserPreferencesContext';
 import { ActivityRings } from '../components/ui/ProgressRing';
 import { WeekCalendar } from '../components/ui/WeekCalendar';
 import { format } from 'date-fns';
-import { FormModal } from '../components/ui/FormModal';
 import { fromDateKey, toDateKey } from '../utils/dates';
-import { LIMITS, parseNumber } from '../utils/validation';
-
-const ENTRY_LIMITS = {
-  steps: LIMITS.steps,
-  active: LIMITS.activeMinutes,
-  calories: LIMITS.calories,
-};
-
-const ENTRY_FIELDS = {
-  steps: 'steps',
-  active: 'activeMinutes',
-  calories: 'caloriesBurned',
-} as const;
 
 export default function Activity() {
   const { colors } = useTheme();
-  const { updateActivityData, deleteActivity, getActivity, todayKey } = useHealthData();
+  const { deleteActivity, getActivity, todayKey } = useHealthData();
   const { preferences } = useUserPreferences();
+  const { enabled: syncing } = useHealthSync();
 
-  const [showEntryModal, setShowEntryModal] = useState(false);
-  const [entryType, setEntryType] = useState<'steps' | 'active' | 'calories'>('steps');
-  const [entryValue, setEntryValue] = useState('');
-
-  const [entryError, setEntryError] = useState<string>();
+  const [entryField, setEntryField] = useState<ActivityField | null>(null);
 
   const [pickedKey, setPickedKey] = useState<string | null>(null); // null follows today
   const selectedKey = pickedKey ?? todayKey;
@@ -83,57 +70,20 @@ export default function Activity() {
     }));
   }, [dayActivity]);
 
-  const handleAddEntry = async () => {
-    const parsed = parseNumber(entryValue, ENTRY_LIMITS[entryType]);
-    if (parsed.error !== undefined) {
-      setEntryError(parsed.error);
-      return;
-    }
-
-    const current: ActivityData = dayActivity || {
-      date: selectedKey,
-      steps: 0,
-      activeMinutes: 0,
-      caloriesBurned: 0,
-      distance: 0,
-      floorsClimbed: 0,
-      hourlySteps: Array(24).fill(0),
-      hourlyActiveMinutes: Array(24).fill(0),
-    };
-    const field = ENTRY_FIELDS[entryType];
-    const total = current[field] + parsed.value;
-    const { label, max } = ENTRY_LIMITS[entryType];
-    if (total > max) {
-      setEntryError(`${label} for one day cannot be more than ${max.toLocaleString()}`);
-      return;
-    }
-
-    const updated: ActivityData = { ...current, [field]: total };
-    // The hour is only known for entries made on the day itself
-    if (entryType === 'steps' && isToday) {
-      const currentHour = new Date().getHours();
-      updated.hourlySteps = [...current.hourlySteps];
-      updated.hourlySteps[currentHour] += parsed.value;
-    }
-
-    try {
-      await updateActivityData(updated);
-      setShowEntryModal(false);
-      setEntryValue('');
-    } catch (error) {
-      console.error('Error saving activity:', error);
-      setEntryError('Could not save. Please try again.');
-    }
-  };
-
+  // While syncing is on, copied activity would only come back
+  const canDelete = !!dayActivity && (dayActivity.hasManual || !syncing);
   const confirmDeleteDay = () => {
-    Alert.alert('Delete activity?', `All activity for ${dayLabel} will be permanently deleted.`, [
+    const message =
+      syncing && dayActivity?.hasSynced
+        ? `Activity you typed in for ${dayLabel} will be permanently deleted. Activity from Health Connect stays.`
+        : `All activity for ${dayLabel} will be permanently deleted.`;
+    Alert.alert('Delete activity?', message, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () =>
-          deleteActivity(selectedKey).catch((error) => {
+          deleteActivity(selectedKey, !syncing).catch((error) => {
             console.error('Error deleting activity:', error);
             Alert.alert('Could not delete', 'Please try again.');
           }),
@@ -141,14 +91,7 @@ export default function Activity() {
     ]);
   };
 
-  const openEntryModal = (type: 'steps' | 'active' | 'calories') => {
-    setEntryType(type);
-    setEntryValue('');
-    setEntryError(undefined);
-    setShowEntryModal(true);
-  };
-
-  const metricCards = [
+  const metricCards: { id: ActivityField; [key: string]: any }[] = [
     {
       id: 'steps',
       icon: 'shoe-print',
@@ -160,7 +103,7 @@ export default function Activity() {
       progress: stepsProgress,
     },
     {
-      id: 'active',
+      id: 'activeMinutes',
       icon: 'timer-outline',
       title: 'Active Time',
       value: dayActivity?.activeMinutes || 0,
@@ -170,7 +113,7 @@ export default function Activity() {
       progress: activeProgress,
     },
     {
-      id: 'calories',
+      id: 'caloriesBurned',
       icon: 'fire',
       title: 'Calories',
       value: dayActivity?.caloriesBurned || 0,
@@ -189,6 +132,8 @@ export default function Activity() {
       <Text variant="headlineMedium" style={[styles.title, { color: colors.text }]}>
         Activity
       </Text>
+
+      <SyncBanner />
 
       {/* Week calendar */}
       <WeekCalendar
@@ -241,7 +186,7 @@ export default function Activity() {
           <Card
             key={metric.id}
             style={[styles.metricCard, { backgroundColor: colors.card }]}
-            onPress={() => openEntryModal(metric.id as any)}
+            onPress={() => setEntryField(metric.id)}
           >
             <Card.Content style={styles.metricContent}>
               <View style={styles.metricHeader}>
@@ -328,50 +273,18 @@ export default function Activity() {
         </Card.Content>
       </Card>
 
-      {dayActivity && (
+      {canDelete && (
         <Button mode="text" icon="trash-can-outline" onPress={confirmDeleteDay} textColor={themeColors.status.error}>
-          Delete this day's activity
+          {syncing && dayActivity?.hasSynced ? 'Delete typed activity' : "Delete this day's activity"}
         </Button>
       )}
 
-      {/* Entry modal */}
-      <FormModal
-        visible={showEntryModal}
-        onDismiss={() => setShowEntryModal(false)}
-        title={`Add ${entryType === 'steps' ? 'Steps' : entryType === 'active' ? 'Active Time' : 'Calories'}`}
-      >
-          <TextInput
-            mode="outlined"
-            label={entryType === 'steps' ? 'Number of steps' : entryType === 'active' ? 'Minutes' : 'Calories (kcal)'}
-            value={entryValue}
-            onChangeText={setEntryValue}
-            keyboardType="numeric"
-            style={styles.input}
-            outlineColor={colors.border}
-            activeOutlineColor={themeColors.primary.main}
-            textColor={colors.text}
-          />
-
-          {!!entryError && <HelperText type="error">{entryError}</HelperText>}
-
-          <View style={styles.modalButtons}>
-            <Button
-              mode="text"
-              onPress={() => setShowEntryModal(false)}
-              textColor={colors.textSecondary}
-            >
-              Cancel
-            </Button>
-            <Button
-              mode="contained"
-              onPress={handleAddEntry}
-              disabled={!entryValue}
-              buttonColor={themeColors.primary.main}
-            >
-              Add
-            </Button>
-          </View>
-      </FormModal>
+      <LogDialog
+        kind={entryField && 'activity'}
+        activityField={entryField ?? undefined}
+        dateKey={selectedKey}
+        onClose={() => setEntryField(null)}
+      />
     </ScrollView>
   );
 }
@@ -494,13 +407,5 @@ const styles = StyleSheet.create({
   },
   barLabel: {
     flex: 1,
-  },
-  input: {
-    marginBottom: 20,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
   },
 });

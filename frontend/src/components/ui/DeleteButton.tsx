@@ -3,6 +3,8 @@ import { Alert } from 'react-native';
 import { IconButton } from 'react-native-paper';
 import { database } from '../../database';
 import { useTheme } from '../../context/ThemeContext';
+import { isSynced } from '../../health/activity';
+import { ignoreEntry } from '../../health/ignored';
 
 interface DeleteButtonProps {
   table: string;
@@ -15,6 +17,7 @@ export function DeleteButton({ table, id, label }: DeleteButtonProps) {
 
   const remove = async () => {
     try {
+      if (isSynced(id)) await ignoreEntry(id);
       await database.write(async () => {
         const record = await database.get(table).find(id);
         await record.destroyPermanently();
@@ -32,7 +35,9 @@ export function DeleteButton({ table, id, label }: DeleteButtonProps) {
       iconColor={colors.textMuted}
       accessibilityLabel={`Delete ${label}`}
       onPress={() =>
-        Alert.alert('Delete entry?', `${label} will be permanently deleted.`, [
+        Alert.alert('Delete entry?', isSynced(id)
+            ? `${label} will be removed from Health Log. It stays in Health Connect.`
+            : `${label} will be permanently deleted.`, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Delete', style: 'destructive', onPress: remove },
         ])

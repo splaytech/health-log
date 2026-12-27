@@ -12,6 +12,8 @@ npx tsc --noEmit  # type-check
 
 Development builds have internet permission so they can load code from Metro. Release builds do not.
 
+Health Connect is read through `modules/health-connect/` and copied into the database by `src/health/sync.ts`. Copied records have IDs that start with `hc-`, so they are never mixed up with typed ones. Health Connect needs Android 8 or later. Built-in step counting needs Android 14 with SDK extension 20; older phones need a watch or another app to supply steps.
+
 ## How data is stored
 
 - All health data is in WatermelonDB (SQLite), in `src/database/`.

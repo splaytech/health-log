@@ -1,14 +1,14 @@
 import React, { useCallback, useState } from 'react';
 import { BackHandler, View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, TextInput } from 'react-native-paper';
+import { Text, Card } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useFocusEffect } from '@react-navigation/native';
 import { DeleteButton } from '../components/ui/DeleteButton';
-import { FormModal } from '../components/ui/FormModal';
+import { LogDialog } from '../components/LogDialog';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData } from '../context/HealthDataContext';
 import { MoodWeekView } from '../components/ui/WeekCalendar';
-import { MoodSelector, MoodBadge, type MoodType } from '../components/ui/MoodSelector';
+import { MoodBadge } from '../components/ui/MoodSelector';
 import { BreathingAnimation, type BreathingPattern } from '../components/mindfulness/BreathingAnimation';
 import { format } from 'date-fns';
 
@@ -16,12 +16,10 @@ type ActivityType = 'breathing' | 'mood';
 
 export default function Mindfulness() {
   const { colors, isDark } = useTheme();
-  const { moodEntries, addMood, getWeekMoods, getTodayMoods } = useHealthData();
+  const { moodEntries, getWeekMoods, getTodayMoods } = useHealthData();
 
   const [selectedActivity, setSelectedActivity] = useState<ActivityType | null>(null);
   const [showMoodModal, setShowMoodModal] = useState(false);
-  const [selectedMood, setSelectedMood] = useState<MoodType | null>(null);
-  const [moodNote, setMoodNote] = useState('');
   const [breathingPattern, setBreathingPattern] = useState<BreathingPattern>('relaxing');
 
   // Android Back closes the breathing exercise before leaving this tab
@@ -38,19 +36,6 @@ export default function Mindfulness() {
 
   const weekMoods = getWeekMoods();
   const todayMoods = getTodayMoods();
-
-  const handleSaveMood = async () => {
-    if (selectedMood) {
-      await addMood({
-        timestamp: Date.now(),
-        mood: selectedMood,
-        note: moodNote.trim() || undefined,
-      });
-      setShowMoodModal(false);
-      setSelectedMood(null);
-      setMoodNote('');
-    }
-  };
 
   const activities = [
     {
@@ -269,50 +254,7 @@ export default function Mindfulness() {
         </>
       )}
 
-      {/* Mood logging modal */}
-      <FormModal
-        visible={showMoodModal}
-        onDismiss={() => setShowMoodModal(false)}
-        title="How are you feeling?"
-      >
-          <MoodSelector
-            selectedMood={selectedMood || undefined}
-            onMoodSelect={setSelectedMood}
-            size="small"
-            style={styles.moodSelector}
-          />
-
-          <TextInput
-            mode="outlined"
-            label="Add a note (optional)"
-            value={moodNote}
-            onChangeText={setMoodNote}
-            multiline
-            numberOfLines={3}
-            style={styles.noteInput}
-            outlineColor={colors.border}
-            activeOutlineColor={themeColors.primary.main}
-            textColor={colors.text}
-          />
-
-          <View style={styles.modalButtons}>
-            <Button
-              mode="text"
-              onPress={() => setShowMoodModal(false)}
-              textColor={colors.textSecondary}
-            >
-              Cancel
-            </Button>
-            <Button
-              mode="contained"
-              onPress={handleSaveMood}
-              disabled={!selectedMood}
-              buttonColor={themeColors.primary.main}
-            >
-              Save Mood
-            </Button>
-          </View>
-      </FormModal>
+      <LogDialog kind={showMoodModal ? 'mood' : null} onClose={() => setShowMoodModal(false)} />
     </ScrollView>
   );
 }
@@ -415,16 +357,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 20,
-  },
-  moodSelector: {
-    marginBottom: 20,
-  },
-  noteInput: {
-    marginBottom: 20,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
   },
 });

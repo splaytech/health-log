@@ -5,11 +5,15 @@ export const PRIVACY_UPDATED = '28 December 2026';
 export const PRIVACY_SECTIONS: { title: string; body: string }[] = [
   {
     title: 'The short version',
-    body: 'Everything you enter in Health Log stays on your phone. We never receive it, see it or share it.',
+    body: 'Everything in Health Log stays on your phone, whether you type it in or let the app copy it from Health Connect. We never receive it, see it or share it.',
   },
   {
     title: 'What the app stores',
-    body: 'Only what you type in: blood pressure, pulse, heart rate, blood glucose, blood oxygen, stress, mood and notes, food, drinks and activity, with the time of each entry. It also stores your goals and display settings.',
+    body: 'What you type in: blood pressure, pulse, heart rate, blood glucose, blood oxygen, stress, mood and notes, food, drinks and activity, with the time of each entry. If you connect Health Connect, it also stores what it copies from there. It also stores your goals and display settings.',
+  },
+  {
+    title: 'Health Connect',
+    body: 'Health Connect is Android\'s store of health data on your phone. Connecting it is optional and off until you choose it. If you allow it, Health Log reads your steps, calories burned, exercise time, heart rate, blood pressure, blood glucose, blood oxygen, water and food, and saves them in the app so you can see them in your log. It uses them for nothing else, and never adds to or changes what is in Health Connect. It reads only while the app is open. You can choose which kinds to allow, or stop, at any time in Settings.',
   },
   {
     title: 'Where it is kept',
@@ -25,7 +29,7 @@ export const PRIVACY_SECTIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Keeping and deleting data',
-    body: 'Entries stay until you delete them. You can delete an entry with the bin icon next to it. Uninstalling the app, or clearing its storage in Android settings, deletes everything.',
+    body: 'Entries stay until you delete them. You can delete an entry with the bin icon next to it. If you stop syncing, entries already copied from Health Connect stay in the app until you delete them. While syncing is on, copied entries that are deleted from Health Connect are removed here too. Deleting something in Health Log does not delete it from Health Connect. Uninstalling the app, or clearing its storage in Android settings, deletes everything.',
   },
   {
     title: 'Contact',
@@ -34,4 +38,4 @@ export const PRIVACY_SECTIONS: { title: string; body: string }[] = [
 ];
 
 export const MEDICAL_DISCLAIMER =
-  'Health Log is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. It is a diary for readings you enter yourself. Ask a healthcare professional for medical advice, diagnosis or treatment.';
+  'Health Log is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. It is a diary for your own readings, and it may show readings recorded by other apps and devices. Ask a healthcare professional for medical advice, diagnosis or treatment.';

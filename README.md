@@ -9,12 +9,13 @@ A minimalistic, private health tracker for Android. There is no server and no ac
 - Blood pressure, blood glucose, heart rate, blood oxygen and stress readings
 - Food log with calories, and water intake
 - Daily activity, mood tracking and breathing exercises
-- Dashboard with a daily summary, charts and goals
+- Automatic steps, and readings from watches and other apps, through Android's Health Connect (optional, read only)
+- Dashboard with a daily summary, goals and a + on every card for quick logging
 - Works fully offline; the release app has no internet permission
 
 ## Your data
 
-Readings are stored in a SQLite database on the phone. **There is no backup yet**: uninstalling the app or losing the phone loses the data. File export and Google Drive backup are planned.
+Readings are stored in a SQLite database on the phone. If you connect Health Connect, the app copies the last 30 days and then new data each time it is open. Nothing leaves the phone. **There is no backup yet**: uninstalling the app or losing the phone loses the data. File export and Google Drive backup are planned.
 
 ## Build the APK
 
