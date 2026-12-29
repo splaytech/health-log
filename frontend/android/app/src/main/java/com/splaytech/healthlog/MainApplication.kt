@@ -12,6 +12,9 @@ import com.facebook.react.ReactHost
 import com.facebook.react.common.ReleaseLevel
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.defaults.DefaultReactNativeHost
+import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags
+import com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsOverrides_RNOSS_Stable_Android
+import com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsProvider
 
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ReactNativeHostWrapper
@@ -46,7 +49,22 @@ class MainApplication : Application(), ReactApplication {
       ReleaseLevel.STABLE
     }
     loadReactNative(this)
+    measureTextAgainWhenFontSizeChanges()
     ApplicationLifecycleDispatcher.onApplicationCreate(this)
+  }
+
+  /**
+   * React Native has this switched off by default, which cuts text off when the system font size
+   * changes while the app is open. Everything else keeps the stable defaults set by
+   * loadReactNative. Check whether this is still needed when upgrading React Native.
+   */
+  private fun measureTextAgainWhenFontSizeChanges() {
+    val enabled = BuildConfig.IS_NEW_ARCHITECTURE_ENABLED
+    val stable = ReactNativeFeatureFlagsOverrides_RNOSS_Stable_Android(enabled, enabled, enabled)
+    ReactNativeFeatureFlags.dangerouslyForceOverride(
+        object : ReactNativeFeatureFlagsProvider by stable {
+          override fun enableFontScaleChangesUpdatingLayout(): Boolean = true
+        })
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

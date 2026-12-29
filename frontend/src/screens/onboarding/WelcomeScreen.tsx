@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import { Text, Button } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Logo } from '../../components/ui/Logo';
 import { useTheme, colors as themeColors } from '../../context/ThemeContext';
 
@@ -13,6 +14,7 @@ const { width } = Dimensions.get('window');
 
 export function WelcomeScreen({ onNext }: WelcomeScreenProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -73,7 +75,7 @@ export function WelcomeScreen({ onNext }: WelcomeScreenProps) {
       </View>
 
       {/* Bottom button */}
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: Math.max(40, insets.bottom + 16) }]}>
         <Button
           mode="contained"
           onPress={onNext}
@@ -140,7 +142,6 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingHorizontal: 32,
-    paddingBottom: 40,
     paddingTop: 20,
   },
   button: {

@@ -126,7 +126,7 @@ export function GoalsScreen({ onNext, onBack }: GoalsScreenProps) {
       </ScrollView>
 
       {/* Footer */}
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: Math.max(40, insets.bottom + 16) }]}>
         <Button
           mode="contained"
           onPress={handleComplete}
@@ -195,7 +195,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     paddingHorizontal: 24,
-    paddingBottom: 40,
     paddingTop: 16,
   },
   continueButton: {

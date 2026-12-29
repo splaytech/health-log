@@ -115,9 +115,14 @@ export function BreathingAnimation({
 
   useEffect(() => {
     if (!isActive) {
-      scaleAnim.setValue(0.6);
-      opacityAnim.setValue(0.5);
-      return;
+      // Animated back, as setValue is lost while the native animation is stopping
+      const rest = { duration: 300, useNativeDriver: true };
+      const reset = Animated.parallel([
+        Animated.timing(scaleAnim, { toValue: 0.6, ...rest }),
+        Animated.timing(opacityAnim, { toValue: 0.5, ...rest }),
+      ]);
+      reset.start();
+      return () => reset.stop();
     }
     const expanded = phase === 'inhale' || phase === 'hold1';
     const timing = { duration: config[phase] * 1000, useNativeDriver: true };
