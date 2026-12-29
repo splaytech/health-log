@@ -1,6 +1,6 @@
 # Health Log 1.1.0 release note
 
-**Status: ready for Google Play internal testing.** Not ready for public release.
+**Status: replaced by 1.1.1.** Do not upload this version.
 
 | | |
 |---|---|
