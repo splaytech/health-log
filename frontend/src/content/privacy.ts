@@ -1,11 +1,11 @@
 // The privacy policy shown in the app. The public copy must say the same thing,
 // so change both together, and only when what the app does with data changes.
-export const PRIVACY_UPDATED = '28 December 2026';
+export const PRIVACY_UPDATED = '31 December 2026';
 
 export const PRIVACY_SECTIONS: { title: string; body: string }[] = [
   {
     title: 'The short version',
-    body: 'Everything in Health Log stays on your phone, whether you type it in or let the app copy it from Health Connect. We never receive it, see it or share it.',
+    body: 'Everything in Health Log stays on your phone, whether you type it in or let the app copy it from Health Connect, unless you export a copy and put it somewhere else. We never receive it, see it or share it.',
   },
   {
     title: 'What the app stores',
@@ -25,7 +25,11 @@ export const PRIVACY_SECTIONS: { title: string; body: string }[] = [
   },
   {
     title: 'Backups',
-    body: 'The app does not back up your data and asks Android not to include it in phone backups. If you lose your phone or uninstall the app, your entries cannot be recovered.',
+    body: 'The app does not back up your data and asks Android not to include it in phone backups. If you lose your phone or uninstall the app, your entries cannot be brought back into the app.',
+  },
+  {
+    title: 'Exporting your data',
+    body: 'Export Data in Settings saves a copy of your entries and settings as a file, only when you ask and only where you choose. The file is not encrypted, so anyone who can open it can read your health data. If you choose a cloud storage app or share the file, that service handles it under its own terms. Exported files stay until you delete them, even if you uninstall Health Log.',
   },
   {
     title: 'Keeping and deleting data',

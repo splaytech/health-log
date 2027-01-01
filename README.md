@@ -15,7 +15,7 @@ A minimalistic, private health tracker for Android. There is no server and no ac
 
 ## Your data
 
-Readings are stored in a SQLite database on the phone. If you connect Health Connect, the app copies the last 30 days and then new data each time it is open. Nothing leaves the phone. **There is no backup yet**: uninstalling the app or losing the phone loses the data. File export and Google Drive backup are planned.
+Readings are stored in a SQLite database on the phone. If you connect Health Connect, the app copies the last 30 days and then new data each time it is open. Nothing leaves the phone unless you export it. Export Data in Settings saves `healthlogzip.bak`, a zip of JSON files, wherever you choose. The app cannot load that file back in yet, so **uninstalling the app or losing the phone still loses the data in the app**. Restore and Google Drive backup are planned.
 
 ## Build the APK
 

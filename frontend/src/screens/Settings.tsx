@@ -6,6 +6,8 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
 import { useHealthSync } from '../context/HealthSyncContext';
+import { database } from '../database';
+import { EXPORT_FILE_NAME, exportData } from '../export/exportData';
 import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
@@ -61,6 +63,25 @@ export default function Settings() {
     } catch (error) {
       console.error('Failed to save goals:', error);
       setGoalError('Could not save. Please try again.');
+    }
+  };
+
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      if (await exportData(database)) {
+        Alert.alert(
+          'Data exported',
+          'Your entries and settings were saved. The file is not locked, so anyone who can open it can read your health data.'
+        );
+      }
+    } catch (error) {
+      console.error('Export failed:', error);
+      Alert.alert('Could not export', 'The export did not finish. Try again, or choose another location.');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -299,6 +320,21 @@ export default function Settings() {
         <List.Subheader style={{ color: colors.textSecondary }}>
           Data
         </List.Subheader>
+
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Export Data"
+            description={`Save a copy of everything as ${EXPORT_FILE_NAME}, a zip of JSON files. You choose where. It cannot be loaded back into the app yet.`}
+            descriptionNumberOfLines={5}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="export-variant" color={themeColors.primary.main} />
+            )}
+            disabled={exporting}
+            onPress={handleExport}
+          />
+        </View>
 
         <Button
           mode="outlined"
