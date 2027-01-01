@@ -1,18 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, TextInput, Portal, Modal, SegmentedButtons } from 'react-native-paper';
+import { Text, Card } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData, METRIC_RANGES } from '../context/HealthDataContext';
 import { MetricCard, MetricStatus } from '../components/ui/MetricCard';
-import { StressLevelSelector } from '../components/ui/MoodSelector';
-import { database } from '../database';
-import BloodPressureModel from '../database/models/BloodPressure';
+import { LogDialog, type LogKind } from '../components/LogDialog';
+import { useNavigation } from '@react-navigation/native';
+import { useUserPreferences } from '../context/UserPreferencesContext';
+import { HISTORY_TITLES, type HistoryMetric } from '../navigation/types';
+import { fromMgDl } from '../utils/glucose';
 import { format } from 'date-fns';
 
-type MetricType = 'bloodPressure' | 'bloodGlucose' | 'heartRate' | 'stress' | 'bloodOxygen';
+const HISTORY_METRICS = Object.keys(HISTORY_TITLES) as HistoryMetric[];
 
 export default function HealthMetrics() {
+  const navigation = useNavigation<any>();
+  const { preferences } = useUserPreferences();
+  const glucoseUnit = preferences.glucoseUnit;
   const { colors } = useTheme();
   const {
     latestBloodPressure,
@@ -20,28 +25,9 @@ export default function HealthMetrics() {
     heartRateReadings,
     stressReadings,
     bloodOxygenReadings,
-    addBloodGlucose,
-    addHeartRate,
-    addStress,
-    addBloodOxygen,
   } = useHealthData();
 
-  const [showModal, setShowModal] = useState(false);
-  const [activeMetric, setActiveMetric] = useState<MetricType>('heartRate');
-
-  // Form states
-  const [heartRateValue, setHeartRateValue] = useState('');
-  const [heartRateContext, setHeartRateContext] = useState<'resting' | 'active' | 'exercise' | 'sleep'>('resting');
-  const [glucoseValue, setGlucoseValue] = useState('');
-  const [glucoseContext, setGlucoseContext] = useState<'fasting' | 'before_meal' | 'after_meal' | 'bedtime'>('fasting');
-  const [oxygenValue, setOxygenValue] = useState('');
-  const [stressLevel, setStressLevel] = useState<number | undefined>();
-
-  // Blood pressure form states
-  const [systolicValue, setSystolicValue] = useState('');
-  const [diastolicValue, setDiastolicValue] = useState('');
-  const [pulseValue, setPulseValue] = useState('');
-  const [bpSaving, setBpSaving] = useState(false);
+  const [logging, setLogging] = useState<LogKind | null>(null);
 
   // Get latest readings
   const latestGlucose = bloodGlucoseReadings[0];
@@ -65,234 +51,13 @@ export default function HealthMetrics() {
     return 'critical';
   };
 
-  const getBPStatus = (): MetricStatus => {
-    if (!latestBloodPressure) return 'normal';
+  const getBPStatus = (): MetricStatus | undefined => {
+    if (!latestBloodPressure) return undefined;
     const { systolic, diastolic } = latestBloodPressure;
     if (systolic >= 140 || diastolic >= 90) return 'critical';
     if (systolic >= 130 || diastolic >= 85) return 'elevated';
     if (systolic < 90 || diastolic < 60) return 'low';
     return 'normal';
-  };
-
-  const openEntryModal = (metric: MetricType) => {
-    setActiveMetric(metric);
-    setShowModal(true);
-    // Reset form values
-    setHeartRateValue('');
-    setGlucoseValue('');
-    setOxygenValue('');
-    setStressLevel(undefined);
-    setSystolicValue('');
-    setDiastolicValue('');
-    setPulseValue('');
-  };
-
-  const handleSave = async () => {
-    switch (activeMetric) {
-      case 'bloodPressure':
-        if (systolicValue && diastolicValue) {
-          setBpSaving(true);
-          try {
-            await database.write(async () => {
-              await database.collections.get<BloodPressureModel>('blood_pressure').create((record) => {
-                record.timestamp = Date.now();
-                record.systolic = parseInt(systolicValue, 10);
-                record.diastolic = parseInt(diastolicValue, 10);
-                record.pulse = pulseValue ? parseInt(pulseValue, 10) : undefined;
-                record.source = 'manual';
-                record.synced = false;
-              });
-            });
-          } catch (error) {
-            console.error('Error saving blood pressure:', error);
-          } finally {
-            setBpSaving(false);
-          }
-        }
-        break;
-      case 'heartRate':
-        if (heartRateValue) {
-          await addHeartRate({
-            timestamp: Date.now(),
-            bpm: parseInt(heartRateValue, 10),
-            context: heartRateContext,
-          });
-        }
-        break;
-      case 'bloodGlucose':
-        if (glucoseValue) {
-          await addBloodGlucose({
-            timestamp: Date.now(),
-            value: parseInt(glucoseValue, 10),
-            mealContext: glucoseContext,
-          });
-        }
-        break;
-      case 'bloodOxygen':
-        if (oxygenValue) {
-          await addBloodOxygen({
-            timestamp: Date.now(),
-            spo2: parseInt(oxygenValue, 10),
-          });
-        }
-        break;
-      case 'stress':
-        if (stressLevel) {
-          await addStress({
-            timestamp: Date.now(),
-            level: stressLevel,
-          });
-        }
-        break;
-    }
-    setShowModal(false);
-  };
-
-  const renderModalContent = () => {
-    switch (activeMetric) {
-      case 'bloodPressure':
-        return (
-          <>
-            <View style={styles.bpRow}>
-              <TextInput
-                mode="outlined"
-                label="Systolic"
-                value={systolicValue}
-                onChangeText={setSystolicValue}
-                keyboardType="numeric"
-                style={styles.bpInput}
-                outlineColor={colors.border}
-                activeOutlineColor={themeColors.primary.main}
-                textColor={colors.text}
-                placeholder="120"
-              />
-              <Text style={[styles.bpSlash, { color: colors.textMuted }]}>/</Text>
-              <TextInput
-                mode="outlined"
-                label="Diastolic"
-                value={diastolicValue}
-                onChangeText={setDiastolicValue}
-                keyboardType="numeric"
-                style={styles.bpInput}
-                outlineColor={colors.border}
-                activeOutlineColor={themeColors.primary.main}
-                textColor={colors.text}
-                placeholder="80"
-              />
-            </View>
-            <TextInput
-              mode="outlined"
-              label="Pulse (optional)"
-              value={pulseValue}
-              onChangeText={setPulseValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-              placeholder="72"
-            />
-          </>
-        );
-      case 'heartRate':
-        return (
-          <>
-            <TextInput
-              mode="outlined"
-              label="Heart Rate (bpm)"
-              value={heartRateValue}
-              onChangeText={setHeartRateValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-            />
-            <Text variant="labelMedium" style={[styles.contextLabel, { color: colors.textSecondary }]}>
-              Context
-            </Text>
-            <SegmentedButtons
-              value={heartRateContext}
-              onValueChange={(value) => setHeartRateContext(value as any)}
-              buttons={[
-                { value: 'resting', label: 'Resting' },
-                { value: 'active', label: 'Active' },
-                { value: 'exercise', label: 'Exercise' },
-              ]}
-              style={styles.segmentedButtons}
-            />
-          </>
-        );
-      case 'bloodGlucose':
-        return (
-          <>
-            <TextInput
-              mode="outlined"
-              label="Blood Glucose (mg/dL)"
-              value={glucoseValue}
-              onChangeText={setGlucoseValue}
-              keyboardType="numeric"
-              style={styles.input}
-              outlineColor={colors.border}
-              activeOutlineColor={themeColors.primary.main}
-              textColor={colors.text}
-            />
-            <Text variant="labelMedium" style={[styles.contextLabel, { color: colors.textSecondary }]}>
-              Meal Context
-            </Text>
-            <SegmentedButtons
-              value={glucoseContext}
-              onValueChange={(value) => setGlucoseContext(value as any)}
-              buttons={[
-                { value: 'fasting', label: 'Fasting' },
-                { value: 'before_meal', label: 'Before' },
-                { value: 'after_meal', label: 'After' },
-              ]}
-              style={styles.segmentedButtons}
-            />
-          </>
-        );
-      case 'bloodOxygen':
-        return (
-          <TextInput
-            mode="outlined"
-            label="Blood Oxygen (SpO2 %)"
-            value={oxygenValue}
-            onChangeText={setOxygenValue}
-            keyboardType="numeric"
-            style={styles.input}
-            outlineColor={colors.border}
-            activeOutlineColor={themeColors.primary.main}
-            textColor={colors.text}
-          />
-        );
-      case 'stress':
-        return (
-          <View style={styles.stressContainer}>
-            <Text variant="bodyMedium" style={[styles.stressPrompt, { color: colors.text }]}>
-              How stressed are you feeling?
-            </Text>
-            <StressLevelSelector
-              selectedLevel={stressLevel}
-              onLevelSelect={setStressLevel}
-              style={styles.stressSelector}
-            />
-          </View>
-        );
-      default:
-        return null;
-    }
-  };
-
-  const getModalTitle = () => {
-    switch (activeMetric) {
-      case 'bloodPressure': return 'Log Blood Pressure';
-      case 'heartRate': return 'Log Heart Rate';
-      case 'bloodGlucose': return 'Log Blood Glucose';
-      case 'bloodOxygen': return 'Log Blood Oxygen';
-      case 'stress': return 'Log Stress Level';
-      default: return 'Log Metric';
-    }
   };
 
   return (
@@ -318,7 +83,7 @@ export default function HealthMetrics() {
             status={getBPStatus()}
             subtitle={latestBloodPressure?.pulse ? `Pulse: ${latestBloodPressure.pulse}` : undefined}
             lastUpdated={latestBloodPressure?.timestamp}
-            onPress={() => openEntryModal('bloodPressure')}
+            onPress={() => setLogging('bloodPressure')}
           />
 
           {/* Heart Rate */}
@@ -334,7 +99,7 @@ export default function HealthMetrics() {
             showProgressBar={true}
             subtitle="60-100 normal"
             lastUpdated={latestHeartRate?.timestamp}
-            onPress={() => openEntryModal('heartRate')}
+            onPress={() => setLogging('heartRate')}
           />
         </View>
 
@@ -353,19 +118,19 @@ export default function HealthMetrics() {
             showProgressBar={true}
             subtitle="95-100% normal"
             lastUpdated={latestOxygen?.timestamp}
-            onPress={() => openEntryModal('bloodOxygen')}
+            onPress={() => setLogging('bloodOxygen')}
           />
 
           {/* Blood Glucose */}
           <MetricCard
             title="Blood Glucose"
-            value={latestGlucose?.value || '--'}
-            unit="mg/dL"
+            value={latestGlucose ? fromMgDl(latestGlucose.value, glucoseUnit) : '--'}
+            unit={glucoseUnit}
             icon="water"
             iconColor={themeColors.accent.glucose}
             subtitle={latestGlucose ? latestGlucose.mealContext.replace('_', ' ') : 'No readings'}
             lastUpdated={latestGlucose?.timestamp}
-            onPress={() => openEntryModal('bloodGlucose')}
+            onPress={() => setLogging('bloodGlucose')}
           />
         </View>
       </View>
@@ -380,7 +145,7 @@ export default function HealthMetrics() {
 
       <Card
         style={[styles.stressCard, { backgroundColor: colors.card }]}
-        onPress={() => openEntryModal('stress')}
+        onPress={() => setLogging('stress')}
       >
         <Card.Content>
           <View style={styles.stressHeader}>
@@ -441,147 +206,29 @@ export default function HealthMetrics() {
         </Card.Content>
       </Card>
 
-      {/* Advanced metrics section */}
       <Text
         variant="titleMedium"
         style={[styles.sectionTitle, { color: colors.text }]}
       >
-        Advanced Lab Metrics
+        History & Trends
       </Text>
 
-      <View style={styles.advancedMetrics}>
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="shield-check"
-                size={24}
-                color={themeColors.accent.steps}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              Antioxidant Index
-            </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="molecule"
-                size={24}
-                color={themeColors.accent.sleep}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              AGEs Index
-            </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-
-        <Card style={[styles.advancedCard, { backgroundColor: colors.card }]}>
-          <Card.Content style={styles.advancedContent}>
-            <View style={styles.advancedHeader}>
-              <MaterialCommunityIcons
-                name="chart-line-variant"
-                size={24}
-                color={themeColors.accent.water}
-              />
-              <TouchableOpacity>
-                <MaterialCommunityIcons
-                  name="information-outline"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-            <Text variant="titleSmall" style={[styles.advancedTitle, { color: colors.text }]}>
-              Vascular Load
-            </Text>
-            <Text variant="headlineMedium" style={[styles.advancedValue, { color: colors.text }]}>
-              --
-            </Text>
-            <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-              Not measured
-            </Text>
-          </Card.Content>
-        </Card>
-      </View>
-
-      {/* Entry modal */}
-      <Portal>
-        <Modal
-          visible={showModal}
-          onDismiss={() => setShowModal(false)}
-          contentContainerStyle={[
-            styles.modal,
-            { backgroundColor: colors.surface },
-          ]}
-        >
-          <Text
-            variant="titleLarge"
-            style={[styles.modalTitle, { color: colors.text }]}
+      <Card style={[styles.stressCard, { backgroundColor: colors.card }]}>
+        {HISTORY_METRICS.map((metric) => (
+          <TouchableOpacity
+            key={metric}
+            onPress={() => navigation.navigate('History', { metric })}
+            style={styles.historyRow}
           >
-            {getModalTitle()}
-          </Text>
+            <Text variant="bodyLarge" style={{ color: colors.text }}>
+              {HISTORY_TITLES[metric]}
+            </Text>
+            <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+          </TouchableOpacity>
+        ))}
+      </Card>
 
-          {renderModalContent()}
-
-          <View style={styles.modalButtons}>
-            <Button
-              mode="text"
-              onPress={() => setShowModal(false)}
-              textColor={colors.textSecondary}
-              disabled={bpSaving}
-            >
-              Cancel
-            </Button>
-            <Button
-              mode="contained"
-              onPress={handleSave}
-              buttonColor={themeColors.primary.main}
-              loading={bpSaving}
-              disabled={
-                bpSaving ||
-                (activeMetric === 'bloodPressure' && (!systolicValue || !diastolicValue)) ||
-                (activeMetric === 'heartRate' && !heartRateValue) ||
-                (activeMetric === 'bloodGlucose' && !glucoseValue) ||
-                (activeMetric === 'bloodOxygen' && !oxygenValue) ||
-                (activeMetric === 'stress' && !stressLevel)
-              }
-            >
-              Save
-            </Button>
-          </View>
-        </Modal>
-      </Portal>
+      <LogDialog kind={logging} onClose={() => setLogging(null)} />
     </ScrollView>
   );
 }
@@ -649,75 +296,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 6,
   },
-  advancedMetrics: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  advancedCard: {
-    flex: 1,
-    borderRadius: 16,
-  },
-  advancedContent: {
-    paddingVertical: 4,
-  },
-  advancedHeader: {
+  historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  advancedTitle: {
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  advancedValue: {
-    fontWeight: '600',
-  },
-  modal: {
-    margin: 20,
-    padding: 24,
-    borderRadius: 20,
-  },
-  modalTitle: {
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  input: {
-    marginBottom: 16,
-  },
-  bpRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  bpInput: {
-    flex: 1,
-  },
-  bpSlash: {
-    fontSize: 24,
-    marginHorizontal: 12,
-    fontWeight: '300',
-  },
-  contextLabel: {
-    marginBottom: 8,
-  },
-  segmentedButtons: {
-    marginBottom: 20,
-  },
-  stressContainer: {
-    marginBottom: 20,
-  },
-  stressPrompt: {
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  stressSelector: {
-    marginBottom: 20,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
 });

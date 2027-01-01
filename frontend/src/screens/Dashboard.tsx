@@ -1,48 +1,41 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
-import { Card, Text, ActivityIndicator, Banner } from 'react-native-paper';
-import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import React, { useMemo, useState } from 'react';
+import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { Card, Text, ActivityIndicator } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
-import { database } from '../database';
-import { Q } from '@nozbe/watermelondb';
-import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData } from '../context/HealthDataContext';
 import { useUserPreferences } from '../context/UserPreferencesContext';
 import { MetricCard } from '../components/ui/MetricCard';
 import { ActivityRings } from '../components/ui/ProgressRing';
 import { MoodWeekView } from '../components/ui/WeekCalendar';
-import BloodPressure from '../database/models/BloodPressure';
-import Food from '../database/models/Food';
-import Water from '../database/models/Water';
+import { AddButton } from '../components/ui/AddButton';
+import { LogDialog, type LogKind } from '../components/LogDialog';
+import { SyncBanner } from '../components/SyncBanner';
+import { fromMgDl } from '../utils/glucose';
 import { format } from 'date-fns';
 
-const { width } = Dimensions.get('window');
-
 export default function Dashboard() {
-  const navigation = useNavigation();
-  const { colors, isDark } = useTheme();
-  const { isOnline } = useNetworkStatus();
+  const navigation = useNavigation<any>();
+  const { colors } = useTheme();
+  const [logging, setLogging] = useState<LogKind | null>(null);
   const { preferences } = useUserPreferences();
   const {
-    latestBloodPressure,
+    latestBloodPressure: latestBP,
     heartRateReadings,
     bloodOxygenReadings,
+    bloodGlucoseReadings,
     stressReadings,
     moodEntries,
-    getTodayActivity,
+    getActivity,
     getWeekMoods,
-    todayWaterIntake,
+    todayWaterIntake: todayWater,
+    todayFoodEntries: todayFood,
     todayCalories,
+    todayKey,
     isLoading: healthLoading,
   } = useHealthData();
 
-  const [latestBP, setLatestBP] = useState<BloodPressure | null>(null);
-  const [todayWater, setTodayWater] = useState(0);
-  const [todayFood, setTodayFood] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  const todayActivity = getTodayActivity();
+  const todayActivity = getActivity(todayKey);
   const weekMoods = getWeekMoods();
   const goals = preferences.activityGoals;
 
@@ -77,68 +70,11 @@ export default function Dashboard() {
 
   const latestHeartRate = heartRateReadings[0];
   const latestOxygen = bloodOxygenReadings[0];
+  const latestGlucose = bloodGlucoseReadings[0];
   const latestStress = stressReadings[0];
+  const latestMood = moodEntries[0];
 
-  useEffect(() => {
-    loadDashboardData();
-
-    // Subscribe to database changes for real-time updates
-    const subscriptions = [
-      database.collections
-        .get<BloodPressure>('blood_pressure')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-      database.collections
-        .get<Water>('water')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-      database.collections
-        .get<Food>('food')
-        .query()
-        .observe()
-        .subscribe(loadDashboardData),
-    ];
-
-    return () => subscriptions.forEach((s) => s.unsubscribe());
-  }, []);
-
-  const loadDashboardData = async () => {
-    try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayTimestamp = today.getTime();
-
-      // Latest BP
-      const bpReadings = await database.collections
-        .get<BloodPressure>('blood_pressure')
-        .query(Q.sortBy('timestamp', Q.desc), Q.take(1))
-        .fetch();
-      if (bpReadings.length > 0) setLatestBP(bpReadings[0]);
-
-      // Today's water
-      const waterEntries = await database.collections
-        .get<Water>('water')
-        .query(Q.where('timestamp', Q.gte(todayTimestamp)))
-        .fetch();
-      const waterTotal = waterEntries.reduce((sum, e) => sum + e.amountMl, 0);
-      setTodayWater(waterTotal);
-
-      // Today's food
-      const foodEntries = await database.collections
-        .get<Food>('food')
-        .query(Q.where('timestamp', Q.gte(todayTimestamp)))
-        .fetch();
-      setTodayFood(foodEntries.length);
-    } catch (error) {
-      console.error('Error loading dashboard:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading || healthLoading) {
+  if (healthLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={themeColors.primary.main} />
@@ -151,20 +87,6 @@ export default function Dashboard() {
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
     >
-      {!isOnline && (
-        <Banner
-          visible={true}
-          icon={() => (
-            <MaterialCommunityIcons name="wifi-off" size={24} color={colors.text} />
-          )}
-          style={[styles.offlineBanner, { backgroundColor: colors.surfaceElevated }]}
-        >
-          <Text style={{ color: colors.textSecondary }}>
-            Offline Mode - Data will sync when online
-          </Text>
-        </Banner>
-      )}
-
       {/* Greeting */}
       <View style={styles.greeting}>
         <Text variant="headlineSmall" style={[styles.greetingText, { color: colors.text }]}>
@@ -178,7 +100,7 @@ export default function Dashboard() {
       {/* Activity rings summary */}
       <Card
         style={[styles.activityCard, { backgroundColor: colors.card }]}
-        onPress={() => (navigation as any).navigate('Activity')}
+        onPress={() => navigation.navigate('Activity')}
       >
         <Card.Content style={styles.activityContent}>
           <View style={styles.ringsSection}>
@@ -205,14 +127,47 @@ export default function Dashboard() {
             <View style={styles.statRow}>
               <View style={[styles.statDot, { backgroundColor: themeColors.accent.calories }]} />
               <Text variant="bodyMedium" style={{ color: colors.text }}>
-                {todayActivity?.caloriesBurned || 0} kcal
+                {(todayActivity?.caloriesBurned || 0).toLocaleString()} kcal
               </Text>
             </View>
+          </View>
+          <View style={styles.activityAdd}>
+            <AddButton label="Log Activity" onPress={() => setLogging('activity')} />
           </View>
         </Card.Content>
       </Card>
 
-      {/* Quick metrics */}
+      <SyncBanner />
+
+      {/* Each card opens its history. The + logs a new entry. */}
+      <View style={styles.metricsRow}>
+        <MetricCard
+          title="Water"
+          value={todayWater.toLocaleString()}
+          unit="ml"
+          icon="water"
+          iconColor={themeColors.accent.water}
+          subtitle={`Goal ${goals.dailyWaterMl.toLocaleString()} ml`}
+          progress={(todayWater / goals.dailyWaterMl) * 100}
+          progressColor={themeColors.accent.water}
+          onPress={() => navigation.navigate('Water')}
+          onAdd={() => setLogging('water')}
+          showProgressBar
+          compact
+        />
+        <MetricCard
+          title="Food"
+          value={todayCalories.toLocaleString()}
+          unit="kcal"
+          icon="food-apple"
+          iconColor={themeColors.accent.calories}
+          subtitle={`${todayFood} ${todayFood === 1 ? 'entry' : 'entries'} today`}
+          onPress={() => navigation.navigate('Food')}
+          onAdd={() => setLogging('food')}
+          compact
+        />
+      </View>
+
       <View style={styles.metricsRow}>
         <MetricCard
           title="Blood Pressure"
@@ -221,6 +176,8 @@ export default function Dashboard() {
           icon="heart-pulse"
           iconColor={themeColors.accent.heart}
           lastUpdated={latestBP?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'bloodPressure' })}
+          onAdd={() => setLogging('bloodPressure')}
           compact
         />
         <MetricCard
@@ -230,21 +187,22 @@ export default function Dashboard() {
           icon="heart"
           iconColor={themeColors.accent.heartLight}
           lastUpdated={latestHeartRate?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'heartRate' })}
+          onAdd={() => setLogging('heartRate')}
           compact
         />
       </View>
 
       <View style={styles.metricsRow}>
         <MetricCard
-          title="Water"
-          value={todayWater}
-          unit="ml"
-          icon="water"
-          iconColor={themeColors.accent.water}
-          subtitle={`${(todayWater / 1000).toFixed(1)}L`}
-          progress={(todayWater / goals.dailyWaterMl) * 100}
-          progressColor={themeColors.accent.water}
-          showProgressBar
+          title="Blood Glucose"
+          value={latestGlucose ? fromMgDl(latestGlucose.value, preferences.glucoseUnit) : '--'}
+          unit={preferences.glucoseUnit}
+          icon="diabetes"
+          iconColor={themeColors.accent.glucose}
+          lastUpdated={latestGlucose?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'bloodGlucose' })}
+          onAdd={() => setLogging('bloodGlucose')}
           compact
         />
         <MetricCard
@@ -254,75 +212,45 @@ export default function Dashboard() {
           icon="lungs"
           iconColor={themeColors.accent.oxygen}
           lastUpdated={latestOxygen?.timestamp}
-          status={latestOxygen && latestOxygen.spo2 < 95 ? 'warning' : 'normal'}
+          status={latestOxygen && (latestOxygen.spo2 < 95 ? 'warning' : 'normal')}
+          onPress={() => navigation.navigate('History', { metric: 'bloodOxygen' })}
+          onAdd={() => setLogging('bloodOxygen')}
+          compact
+        />
+      </View>
+
+      <View style={styles.metricsRow}>
+        <MetricCard
+          title="Stress"
+          value={latestStress ? `${latestStress.level}/5` : '--'}
+          icon="head-snowflake-outline"
+          iconColor={themeColors.accent.stress}
+          lastUpdated={latestStress?.timestamp}
+          onPress={() => navigation.navigate('History', { metric: 'stress' })}
+          onAdd={() => setLogging('stress')}
+          compact
+        />
+        <MetricCard
+          title="Mood"
+          value={latestMood ? latestMood.mood.charAt(0).toUpperCase() + latestMood.mood.slice(1) : '--'}
+          icon="emoticon-outline"
+          iconColor={themeColors.mood.happy}
+          lastUpdated={latestMood?.timestamp}
+          onPress={() => navigation.navigate('Mindfulness')}
+          onAdd={() => setLogging('mood')}
           compact
         />
       </View>
 
       {/* Mood week overview */}
       <TouchableOpacity
-        onPress={() => (navigation as any).navigate('Mindfulness')}
+        onPress={() => navigation.navigate('Mindfulness')}
         activeOpacity={0.7}
       >
         <MoodWeekView weekMoods={weekMoods} style={styles.moodCard} />
       </TouchableOpacity>
 
-      {/* Food summary */}
-      <Card style={[styles.summaryCard, { backgroundColor: colors.card }]}>
-        <Card.Content style={styles.summaryContent}>
-          <View style={styles.summaryItem}>
-            <MaterialCommunityIcons
-              name="food-apple"
-              size={28}
-              color={themeColors.accent.glucose}
-            />
-            <View style={styles.summaryText}>
-              <Text variant="titleMedium" style={[styles.summaryValue, { color: colors.text }]}>
-                {todayFood}
-              </Text>
-              <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-                meals logged
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-
-          <View style={styles.summaryItem}>
-            <MaterialCommunityIcons
-              name="fire"
-              size={28}
-              color={themeColors.accent.calories}
-            />
-            <View style={styles.summaryText}>
-              <Text variant="titleMedium" style={[styles.summaryValue, { color: colors.text }]}>
-                {todayCalories}
-              </Text>
-              <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-                kcal consumed
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-
-          <View style={styles.summaryItem}>
-            <MaterialCommunityIcons
-              name="head-snowflake-outline"
-              size={28}
-              color={latestStress ? themeColors.stressScale[latestStress.level - 1] : colors.textMuted}
-            />
-            <View style={styles.summaryText}>
-              <Text variant="titleMedium" style={[styles.summaryValue, { color: colors.text }]}>
-                {latestStress ? `${latestStress.level}/5` : '--'}
-              </Text>
-              <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
-                stress level
-              </Text>
-            </View>
-          </View>
-        </Card.Content>
-      </Card>
+      <LogDialog kind={logging} onClose={() => setLogging(null)} />
     </ScrollView>
   );
 }
@@ -346,10 +274,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  offlineBanner: {
-    marginBottom: 12,
-    borderRadius: 12,
   },
   greeting: {
     marginBottom: 20,
@@ -384,6 +308,9 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     marginRight: 10,
   },
+  activityAdd: {
+    alignSelf: 'flex-start',
+  },
   metricsRow: {
     flexDirection: 'row',
     gap: 12,
@@ -391,29 +318,5 @@ const styles = StyleSheet.create({
   },
   moodCard: {
     marginBottom: 16,
-  },
-  summaryCard: {
-    borderRadius: 16,
-  },
-  summaryContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  summaryItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  summaryText: {
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  summaryValue: {
-    fontWeight: '600',
-  },
-  divider: {
-    width: 1,
-    height: 50,
   },
 });

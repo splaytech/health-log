@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { GlucoseUnit } from '../utils/glucose';
 
 // Health goal options from the onboarding flow
 export type HealthGoal =
@@ -68,6 +69,7 @@ const DEFAULT_ACTIVITY_GOALS: ActivityGoals = {
 export interface UserPreferences {
   healthGoals: HealthGoal[];
   activityGoals: ActivityGoals;
+  glucoseUnit: GlucoseUnit;
   reminderEnabled: boolean;
   reminderTime: string; // Format: "HH:mm"
   notificationsEnabled: boolean;
@@ -79,6 +81,7 @@ export interface UserPreferences {
 const DEFAULT_PREFERENCES: UserPreferences = {
   healthGoals: [],
   activityGoals: DEFAULT_ACTIVITY_GOALS,
+  glucoseUnit: 'mg/dL',
   reminderEnabled: false,
   reminderTime: '09:00',
   notificationsEnabled: false,
@@ -106,6 +109,14 @@ interface UserPreferencesProviderProps {
 export function UserPreferencesProvider({ children }: UserPreferencesProviderProps) {
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [isLoading, setIsLoading] = useState(true);
+  // The latest saved values, so updates made one after another build on each
+  // other instead of on the values from the last render.
+  const latest = useRef(preferences);
+
+  const applyPreferences = (newPreferences: UserPreferences) => {
+    latest.current = newPreferences;
+    setPreferences(newPreferences);
+  };
 
   useEffect(() => {
     loadPreferences();
@@ -116,7 +127,7 @@ export function UserPreferencesProvider({ children }: UserPreferencesProviderPro
       const stored = await AsyncStorage.getItem(PREFERENCES_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        setPreferences({ ...DEFAULT_PREFERENCES, ...parsed });
+        applyPreferences({ ...DEFAULT_PREFERENCES, ...parsed });
       }
     } catch (error) {
       console.error('Error loading preferences:', error);
@@ -128,7 +139,7 @@ export function UserPreferencesProvider({ children }: UserPreferencesProviderPro
   const savePreferences = async (newPreferences: UserPreferences) => {
     try {
       await AsyncStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(newPreferences));
-      setPreferences(newPreferences);
+      applyPreferences(newPreferences);
     } catch (error) {
       console.error('Error saving preferences:', error);
       throw error;
@@ -136,7 +147,7 @@ export function UserPreferencesProvider({ children }: UserPreferencesProviderPro
   };
 
   const updatePreferences = async (updates: Partial<UserPreferences>) => {
-    const newPreferences = { ...preferences, ...updates };
+    const newPreferences = { ...latest.current, ...updates };
     await savePreferences(newPreferences);
   };
 
@@ -146,7 +157,7 @@ export function UserPreferencesProvider({ children }: UserPreferencesProviderPro
 
   const setActivityGoals = async (goals: Partial<ActivityGoals>) => {
     await updatePreferences({
-      activityGoals: { ...preferences.activityGoals, ...goals },
+      activityGoals: { ...latest.current.activityGoals, ...goals },
     });
   };
 

@@ -8,6 +8,7 @@ import {
   HealthGoal,
   HEALTH_GOALS,
 } from '../../context/UserPreferencesContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoalCard } from '../../components/ui/PillButton';
 
 interface GoalsScreenProps {
@@ -17,6 +18,7 @@ interface GoalsScreenProps {
 
 export function GoalsScreen({ onNext, onBack }: GoalsScreenProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { setHealthGoals, completeHealthOnboarding } = useUserPreferences();
   const [selectedGoals, setSelectedGoals] = useState<HealthGoal[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,7 +47,7 @@ export function GoalsScreen({ onNext, onBack }: GoalsScreenProps) {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Button
           mode="text"
           onPress={onBack}
@@ -85,7 +87,7 @@ export function GoalsScreen({ onNext, onBack }: GoalsScreenProps) {
           variant="bodyMedium"
           style={[styles.subtitle, { color: colors.textSecondary }]}
         >
-          Select all that apply. We'll personalize your experience based on your choices.
+          Select all that apply. They are listed in Settings as a reminder of what matters to you.
         </Text>
 
         <View style={styles.goalsContainer}>
@@ -124,15 +126,7 @@ export function GoalsScreen({ onNext, onBack }: GoalsScreenProps) {
       </ScrollView>
 
       {/* Footer */}
-      <View style={styles.footer}>
-        <Button
-          mode="text"
-          onPress={handleComplete}
-          textColor={colors.textSecondary}
-          disabled={isLoading}
-        >
-          Skip for now
-        </Button>
+      <View style={[styles.footer, { paddingBottom: Math.max(40, insets.bottom + 16) }]}>
         <Button
           mode="contained"
           onPress={handleComplete}
@@ -157,7 +151,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 8,
-    paddingTop: 16,
   },
   progressContainer: {
     alignItems: 'flex-end',
@@ -199,10 +192,9 @@ const styles = StyleSheet.create({
   },
   footer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     paddingHorizontal: 24,
-    paddingBottom: 40,
     paddingTop: 16,
   },
   continueButton: {

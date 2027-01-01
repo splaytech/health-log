@@ -3,6 +3,7 @@ import { View, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
 import { Card, Text } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../context/ThemeContext';
+import { AddButton } from './AddButton';
 
 export type MetricStatus = 'normal' | 'warning' | 'critical' | 'low' | 'elevated';
 
@@ -21,6 +22,7 @@ interface MetricCardProps {
   lastUpdated?: Date | number;
   style?: ViewStyle;
   compact?: boolean;
+  onAdd?: () => void; // Shows a + button for logging
 }
 
 const STATUS_COLORS = {
@@ -46,6 +48,7 @@ export function MetricCard({
   lastUpdated,
   style,
   compact = false,
+  onAdd,
 }: MetricCardProps) {
   const { colors, isDark } = useTheme();
 
@@ -90,10 +93,11 @@ export function MetricCard({
             <Text
               variant={compact ? 'labelSmall' : 'labelMedium'}
               style={[styles.title, { color: colors.textSecondary }]}
-              numberOfLines={1}
+              numberOfLines={onAdd ? 2 : 1}
             >
               {title}
             </Text>
+            {onAdd && <AddButton label={`Log ${title}`} onPress={onAdd} />}
           </View>
 
           <View style={styles.valueContainer}>
@@ -101,8 +105,6 @@ export function MetricCard({
               variant={compact ? 'titleLarge' : 'headlineSmall'}
               style={[styles.value, { color: statusColor || colors.text }]}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
             >
               {value}
             </Text>

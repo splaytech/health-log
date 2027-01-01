@@ -1,5 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
+import { READING_TABLES } from './tables';
 
+// Once this has been released, change it only together with a migration.
 export const schema = appSchema({
   version: 1,
   tables: [
@@ -12,8 +14,6 @@ export const schema = appSchema({
         { name: 'pulse', type: 'number', isOptional: true },
         { name: 'note', type: 'string', isOptional: true },
         { name: 'source', type: 'string' },
-        { name: 'synced', type: 'boolean', isIndexed: true },
-        { name: 'server_id', type: 'number', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],
@@ -25,8 +25,6 @@ export const schema = appSchema({
         { name: 'description', type: 'string' },
         { name: 'calories', type: 'number', isOptional: true },
         { name: 'source', type: 'string' },
-        { name: 'synced', type: 'boolean', isIndexed: true },
-        { name: 'server_id', type: 'number', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],
@@ -38,11 +36,10 @@ export const schema = appSchema({
         { name: 'amount_ml', type: 'number' },
         { name: 'type', type: 'string' },
         { name: 'source', type: 'string' },
-        { name: 'synced', type: 'boolean', isIndexed: true },
-        { name: 'server_id', type: 'number', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],
     }),
+    ...READING_TABLES.map(tableSchema),
   ],
 });

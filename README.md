@@ -1,174 +1,39 @@
 # Health Log
 
-A minimalistic, self-hosted health tracking app for personal use. Track blood pressure, food intake, and water consumption with a simple, privacy-first approach.
+A minimalistic, private health tracker for Android. There is no server and no account: everything you log stays in a database on your phone.
 
-**Open Source** • **Single User** • **Self-Hosted** • **React Native**
+**Open Source** • **Single User** • **On-Device** • **React Native**
 
 ## Features
 
-- Blood Pressure Tracking (systolic, diastolic, pulse)
-- Food Logging with calories
-- Water Intake tracking
-- Dashboard with daily summary
-- Simple charts and trends
-- Offline-first mobile app
-- Web interface
-- Privacy-first - all data stored locally in SQLite
+- Blood pressure, blood glucose, heart rate, blood oxygen and stress readings
+- Food log with calories, and water intake
+- Daily activity, mood tracking and breathing exercises
+- Automatic steps, and readings from watches and other apps, through Android's Health Connect (optional, read only)
+- Dashboard with a daily summary, goals and a + on every card for quick logging
+- Works fully offline; the release app has no internet permission
 
-## Tech Stack
+## Your data
 
-- **Frontend**: React Native (Expo) for web and Android
-- **Backend**: Node.js, Express, TypeScript, Prisma
-- **Database**: SQLite
-- **Deployment**: Docker Compose
+Readings are stored in a SQLite database on the phone. If you connect Health Connect, the app copies the last 30 days and then new data each time it is open. Nothing leaves the phone unless you export it. Export Data in Settings saves `healthlogzip.bak`, a zip of JSON files, wherever you choose. The app cannot load that file back in yet, so **uninstalling the app or losing the phone still loses the data in the app**. Restore and Google Drive backup are planned.
 
-## Quick Start
+## Build the APK
 
-### Prerequisites
+You need Node.js 20+, JDK 17+ and the Android SDK, with `JAVA_HOME` and `ANDROID_HOME` set.
 
-- Docker and Docker Compose
-- For Android APK: Node.js 18+ and npm
-
-### Setup
-
-1. **Clone the repository**
-```bash
-git clone <repository-url>
-cd health-log
-```
-
-2. **Copy and configure environment**
-```bash
-cp .env.example .env
-```
-
-3. **Edit `.env` and change the API key**
-```bash
-nano .env
-# Change: API_KEY=your-super-secret-api-key-here
-```
-
-4. **Start the application**
-```bash
-docker compose up -d
-```
-
-5. **Access the app**
-   - Web: http://localhost:8600
-   - API: http://localhost:8601
-
-### Configure Frontend API Connection
-
-On first launch, the app will prompt you to configure:
-
-- **API URL**:
-  - For web (via Docker): Already configured (uses relative URLs)
-  - For Android: Use your server's IP, e.g., `http://192.168.1.100:8601`
-
-- **API Key**: The same key you set in `.env` file
-
-You can always reconfigure this in the Settings screen.
-
-### Build Android APK
-
-1. **Install dependencies**
 ```bash
 cd frontend
-npm install
+npm ci
+./scripts/build-android.sh
 ```
 
-2. **Build APK** (choose one method)
+The APK is written to `frontend/android/app/build/outputs/apk/release/app-release.apk`. See [frontend/docs/ANDROID_BUILD.md](frontend/docs/ANDROID_BUILD.md) for details.
 
-   **Option A - Using build script:**
-   ```bash
-   ./scripts/build-android.sh
-   ```
+## Coming from the self-hosted version?
 
-   **Option B - Using EAS Build:**
-   ```bash
-   # Install EAS CLI
-   npm install -g eas-cli
+The last version with the Docker backend and web app is tagged `self-hosted-final`.
 
-   # Login to Expo
-   eas login
-
-   # Build APK
-   eas build --platform android --profile preview
-   ```
-
-3. **Download and install**
-   - For Option A: APK will be in `frontend/build/`
-   - For Option B: Download from the EAS Build dashboard link
-
-4. **On first launch of Android app**
-   - Enter your API URL: `http://YOUR_SERVER_IP:8601`
-   - Enter your API Key (from `.env` file)
-
-See [frontend/README.md](frontend/README.md) for detailed build instructions.
-
-## Environment Variables
-
-### `.env` (root directory)
-```bash
-API_KEY=your-super-secret-api-key-here
-```
-
-This is the only configuration required. The API key secures your backend API.
-
-## API
-
-All API endpoints require `X-API-KEY` header. See [backend/README.md](backend/README.md) for full API documentation.
-
-**Endpoints:**
-- `GET /api/health` - Health check (no auth required)
-- `GET|POST /api/blood-pressure` - Blood pressure readings
-- `GET|POST /api/food` - Food entries
-- `GET|POST /api/water` - Water intake
-
-## Data Backup
-
-```bash
-# Backup database
-docker compose exec backend cat /data/health.db > backup-$(date +%Y%m%d).db
-
-# Export as JSON
-curl -H "X-API-KEY: your-api-key" http://localhost:8601/api/blood-pressure?limit=10000 > bp.json
-```
-
-## Development
-
-See individual README files:
-- [frontend/README.md](frontend/README.md) - React Native app development
-- [backend/README.md](backend/README.md) - Backend API development
-
-## Troubleshooting
-
-```bash
-# Check logs
-docker compose logs -f backend
-
-# Restart
-docker compose restart
-
-# Clean rebuild
-docker compose down && docker compose up -d --build
-```
-
-## Project Structure
-
-```
-health-log/
-├── frontend/          # React Native app (web + Android)
-├── backend/           # Node.js API server
-├── docker-compose.yml # Docker configuration
-└── .env              # API key configuration
-```
-
-## Security
-
-- Change the default API key immediately
-- Keep your API key secret
-- For internet access, use HTTPS (reverse proxy) or VPN
+This is a separate app: it installs next to the old one and cannot read its data or connect to a server. Keep your server and the old app for now. An import option is planned.
 
 ## License
 

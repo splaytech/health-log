@@ -1,101 +1,87 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
+import { HelperText, TextInput, Button, Text, List, Divider, Switch } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { storageService } from '../services/storage';
-import { apiService } from '../services/api';
-import { useSync } from '../hooks/useSync';
-import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { useNavigation } from '@react-navigation/native';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useUserPreferences, HEALTH_GOALS } from '../context/UserPreferencesContext';
+import { useHealthSync } from '../context/HealthSyncContext';
+import { database } from '../database';
+import { EXPORT_FILE_NAME, exportData } from '../export/exportData';
+import { LIMITS, parseNumber } from '../utils/validation';
 
 export default function Settings() {
+  const navigation = useNavigation<any>();
   const { colors, isDark, toggleTheme } = useTheme();
   const { preferences, updatePreferences, resetPreferences } = useUserPreferences();
-  const { isOnline } = useNetworkStatus();
-  const { lastSyncTime, performSync, isSyncing } = useSync();
 
-  const [apiUrl, setApiUrl] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [showApiKey, setShowApiKey] = useState(false);
+  const { status, enabled: syncing } = useHealthSync();
 
   // Goal editing
   const [editingGoals, setEditingGoals] = useState(false);
+  const [goalError, setGoalError] = useState<string>();
   const [dailySteps, setDailySteps] = useState(preferences.activityGoals.dailySteps.toString());
   const [dailyActiveMinutes, setDailyActiveMinutes] = useState(preferences.activityGoals.dailyActiveMinutes.toString());
   const [dailyCalories, setDailyCalories] = useState(preferences.activityGoals.dailyCalories.toString());
   const [dailyWater, setDailyWater] = useState(preferences.activityGoals.dailyWaterMl.toString());
 
-  useEffect(() => {
-    loadConfig();
-  }, []);
-
-  useEffect(() => {
-    setDailySteps(preferences.activityGoals.dailySteps.toString());
-    setDailyActiveMinutes(preferences.activityGoals.dailyActiveMinutes.toString());
-    setDailyCalories(preferences.activityGoals.dailyCalories.toString());
-    setDailyWater(preferences.activityGoals.dailyWaterMl.toString());
-  }, [preferences.activityGoals]);
-
-  const loadConfig = async () => {
-    const url = await storageService.getApiUrl();
-    const key = await storageService.getApiKey();
-    if (url) setApiUrl(url);
-    if (key) setApiKey(key);
-  };
-
-  const testConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      await apiService.updateConfig(apiUrl, apiKey);
-      const result = await apiService.testConnection();
-
-      if (result.success) {
-        setTestResult({ success: true, message: 'Connection successful!' });
-      } else {
-        setTestResult({ success: false, message: result.error || 'Connection failed. Check URL and API key.' });
-      }
-    } catch (error) {
-      setTestResult({
-        success: false,
-        message: error instanceof Error ? error.message : 'Connection failed'
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const saveConfig = async () => {
-    setSaving(true);
-    try {
-      await apiService.updateConfig(apiUrl, apiKey);
-      setIsEditing(false);
-      setTestResult(null);
-    } catch (error) {
-      console.error('Failed to save config:', error);
-    } finally {
-      setSaving(false);
-    }
+  const startEditingGoals = () => {
+    const goals = preferences.activityGoals;
+    setDailySteps(goals.dailySteps.toString());
+    setDailyActiveMinutes(goals.dailyActiveMinutes.toString());
+    setDailyCalories(goals.dailyCalories.toString());
+    setDailyWater(goals.dailyWaterMl.toString());
+    setGoalError(undefined);
+    setEditingGoals(true);
   };
 
   const saveActivityGoals = async () => {
+    const steps = parseNumber(dailySteps, LIMITS.steps);
+    const minutes = parseNumber(dailyActiveMinutes, LIMITS.activeMinutes);
+    const calories = parseNumber(dailyCalories, LIMITS.calories);
+    const water = parseNumber(dailyWater, LIMITS.waterMl);
+    if (
+      steps.error !== undefined ||
+      minutes.error !== undefined ||
+      calories.error !== undefined ||
+      water.error !== undefined
+    ) {
+      setGoalError(steps.error ?? minutes.error ?? calories.error ?? water.error);
+      return;
+    }
+
     try {
       await updatePreferences({
         activityGoals: {
-          dailySteps: parseInt(dailySteps, 10) || 6000,
-          dailyActiveMinutes: parseInt(dailyActiveMinutes, 10) || 90,
-          dailyCalories: parseInt(dailyCalories, 10) || 500,
-          dailyWaterMl: parseInt(dailyWater, 10) || 2000,
+          dailySteps: steps.value,
+          dailyActiveMinutes: minutes.value,
+          dailyCalories: calories.value,
+          dailyWaterMl: water.value,
         },
       });
       setEditingGoals(false);
     } catch (error) {
       console.error('Failed to save goals:', error);
+      setGoalError('Could not save. Please try again.');
+    }
+  };
+
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      if (await exportData(database)) {
+        Alert.alert(
+          'Data exported',
+          'Your entries and settings were saved. The file is not locked, so anyone who can open it can read your health data.'
+        );
+      }
+    } catch (error) {
+      console.error('Export failed:', error);
+      Alert.alert('Could not export', 'The export did not finish. Try again, or choose another location.');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -125,6 +111,7 @@ export default function Settings() {
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
     >
       {/* Appearance Section */}
       <List.Section>
@@ -132,27 +119,56 @@ export default function Settings() {
           Appearance
         </List.Subheader>
 
-        <List.Item
-          title="Dark Mode"
-          description={isDark ? 'Dark theme active' : 'Light theme active'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: colors.textSecondary }}
-          left={(props) => (
-            <List.Icon
-              {...props}
-              icon={isDark ? 'weather-night' : 'white-balance-sunny'}
-              color={themeColors.primary.main}
-            />
-          )}
-          right={() => (
-            <Switch
-              value={isDark}
-              onValueChange={toggleTheme}
-              color={themeColors.primary.main}
-            />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Dark Mode"
+            description={isDark ? 'Dark theme active' : 'Light theme active'}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon
+                {...props}
+                icon={isDark ? 'weather-night' : 'white-balance-sunny'}
+                color={themeColors.primary.main}
+              />
+            )}
+            right={() => (
+              <Switch
+                value={isDark}
+                onValueChange={toggleTheme}
+                color={themeColors.primary.main}
+              />
+            )}
+          />
+        </View>
+      </List.Section>
+
+      <Divider style={{ backgroundColor: colors.border }} />
+
+      {/* Health Connect */}
+      <List.Section>
+        <List.Subheader style={{ color: colors.textSecondary }}>Automatic Tracking</List.Subheader>
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Health Connect"
+            description={
+              status === 'unavailable'
+                ? 'Not supported on this phone'
+                : syncing
+                  ? 'Connected'
+                  : 'Count steps and copy readings'
+            }
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="shoe-print" color={themeColors.accent.steps} />
+            )}
+            right={() => (
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+            )}
+            onPress={() => navigation.navigate('HealthSync')}
+          />
+        </View>
       </List.Section>
 
       <Divider style={{ backgroundColor: colors.border }} />
@@ -163,16 +179,17 @@ export default function Settings() {
           Health Goals
         </List.Subheader>
 
-        <List.Item
-          title="Focus Areas"
-          description={selectedGoalLabels || 'No goals selected'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: colors.textSecondary }}
-          left={(props) => (
-            <List.Icon {...props} icon="target" color={themeColors.accent.steps} />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Focus Areas"
+            description={selectedGoalLabels || 'No goals selected'}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="target" color={themeColors.accent.steps} />
+            )}
+          />
+        </View>
 
         {editingGoals ? (
           <View style={[styles.goalsEdit, { backgroundColor: colors.card }]}>
@@ -220,6 +237,7 @@ export default function Settings() {
               activeOutlineColor={themeColors.primary.main}
               textColor={colors.text}
             />
+            {!!goalError && <HelperText type="error">{goalError}</HelperText>}
             <View style={styles.buttonRow}>
               <Button
                 mode="outlined"
@@ -267,7 +285,7 @@ export default function Settings() {
             </View>
             <Button
               mode="outlined"
-              onPress={() => setEditingGoals(true)}
+              onPress={startEditingGoals}
               style={styles.editGoalsButton}
               textColor={themeColors.primary.main}
             >
@@ -279,175 +297,44 @@ export default function Settings() {
 
       <Divider style={{ backgroundColor: colors.border }} />
 
-      {/* API Configuration Section */}
-      <List.Section>
-        <List.Subheader style={{ color: colors.textSecondary }}>
-          API Configuration
-        </List.Subheader>
-
-        <View style={[styles.infoBox, { backgroundColor: colors.card }]}>
-          <Text variant="bodySmall" style={[styles.infoText, { color: colors.textSecondary }]}>
-            Current URL: {apiUrl || 'Not set'}
-          </Text>
-          <Text variant="bodySmall" style={[styles.infoText, { color: colors.textSecondary }]}>
-            API Key: {apiKey ? '••••••••' + apiKey.slice(-4) : 'Not set'}
-          </Text>
-        </View>
-
-        <TextInput
-          label="API URL"
-          value={apiUrl}
-          onChangeText={setApiUrl}
-          mode="outlined"
-          disabled={!isEditing}
-          style={styles.input}
-          placeholder="http://192.168.1.100:8600"
-          outlineColor={colors.border}
-          activeOutlineColor={themeColors.primary.main}
-          textColor={colors.text}
-        />
-
-        <TextInput
-          label="API Key"
-          value={apiKey}
-          onChangeText={setApiKey}
-          mode="outlined"
-          secureTextEntry={!showApiKey}
-          disabled={!isEditing}
-          style={styles.input}
-          placeholder="change-me-in-production"
-          outlineColor={colors.border}
-          activeOutlineColor={themeColors.primary.main}
-          textColor={colors.text}
-          right={
-            <TextInput.Icon
-              icon={showApiKey ? 'eye-off' : 'eye'}
-              onPress={() => setShowApiKey(!showApiKey)}
-            />
-          }
-        />
-
-        {testResult && (
-          <View
-            style={[
-              styles.testResult,
-              {
-                backgroundColor: testResult.success
-                  ? `${themeColors.status.success}20`
-                  : `${themeColors.status.error}20`,
-              },
-            ]}
-          >
-            <Text
-              variant="bodySmall"
-              style={{
-                color: testResult.success
-                  ? themeColors.status.success
-                  : themeColors.status.error,
-                textAlign: 'center',
-              }}
-            >
-              {testResult.message}
-            </Text>
-          </View>
-        )}
-
-        {isEditing ? (
-          <>
-            <View style={styles.buttonRow}>
-              <Button
-                mode="outlined"
-                onPress={() => setIsEditing(false)}
-                style={styles.buttonHalf}
-                textColor={colors.text}
-              >
-                Cancel
-              </Button>
-              <Button
-                mode="contained"
-                onPress={saveConfig}
-                loading={saving}
-                style={styles.buttonHalf}
-                buttonColor={themeColors.primary.main}
-              >
-                Save
-              </Button>
-            </View>
-            <Button
-              mode="outlined"
-              onPress={testConnection}
-              loading={testing}
-              disabled={!apiUrl || !apiKey}
-              style={styles.button}
-              textColor={themeColors.primary.main}
-            >
-              Test Connection
-            </Button>
-          </>
-        ) : (
-          <Button
-            mode="outlined"
-            onPress={() => setIsEditing(true)}
-            textColor={themeColors.primary.main}
-          >
-            Edit Configuration
-          </Button>
-        )}
-      </List.Section>
-
-      <Divider style={{ backgroundColor: colors.border }} />
-
-      {/* Sync Section */}
-      <List.Section>
-        <List.Subheader style={{ color: colors.textSecondary }}>
-          Sync
-        </List.Subheader>
-
-        <List.Item
-          title="Network Status"
-          description={isOnline ? 'Online' : 'Offline'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: isOnline ? themeColors.status.success : themeColors.status.error }}
-          left={(props) => (
-            <List.Icon
-              {...props}
-              icon={isOnline ? 'wifi' : 'wifi-off'}
-              color={isOnline ? themeColors.status.success : themeColors.status.error}
-            />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
-
-        <List.Item
-          title="Last Sync"
-          description={lastSyncTime ? lastSyncTime.toLocaleString() : 'Never'}
-          titleStyle={{ color: colors.text }}
-          descriptionStyle={{ color: colors.textSecondary }}
-          left={(props) => (
-            <List.Icon {...props} icon="sync" color={themeColors.primary.main} />
-          )}
-          style={[styles.listItem, { backgroundColor: colors.card }]}
-        />
-
-        <Button
-          mode="contained"
-          onPress={performSync}
-          loading={isSyncing}
-          disabled={!isOnline || isSyncing}
-          style={styles.button}
-          buttonColor={themeColors.primary.main}
-        >
-          Sync Now
-        </Button>
-      </List.Section>
-
-      <Divider style={{ backgroundColor: colors.border }} />
-
       {/* Danger Zone */}
+      <List.Section>
+        <List.Subheader style={{ color: colors.textSecondary }}>About</List.Subheader>
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Privacy & Safety"
+            description="Privacy policy and medical disclaimer"
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            right={() => (
+              <MaterialCommunityIcons name="chevron-right" size={24} color={colors.textMuted} />
+            )}
+            onPress={() => navigation.navigate('About')}
+          />
+        </View>
+      </List.Section>
+
+      <Divider style={{ backgroundColor: colors.divider }} />
+
       <List.Section>
         <List.Subheader style={{ color: colors.textSecondary }}>
           Data
         </List.Subheader>
+
+        <View style={[styles.listItem, { backgroundColor: colors.card }]}>
+          <List.Item
+            title="Export Data"
+            description={`Save a copy of everything as ${EXPORT_FILE_NAME}, a zip of JSON files. You choose where. It cannot be loaded back into the app yet.`}
+            descriptionNumberOfLines={5}
+            titleStyle={{ color: colors.text }}
+            descriptionStyle={{ color: colors.textSecondary }}
+            left={(props) => (
+              <List.Icon {...props} icon="export-variant" color={themeColors.primary.main} />
+            )}
+            disabled={exporting}
+            onPress={handleExport}
+          />
+        </View>
 
         <Button
           mode="outlined"
@@ -474,15 +361,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 8,
   },
-  infoBox: {
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 16,
-  },
-  infoText: {
-    marginBottom: 4,
-    fontFamily: 'monospace',
-  },
   input: {
     marginBottom: 16,
   },
@@ -496,12 +374,6 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 16,
-  },
-  testResult: {
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 8,
-    marginBottom: 8,
   },
   goalsEdit: {
     padding: 16,

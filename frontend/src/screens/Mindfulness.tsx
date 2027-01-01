@@ -1,41 +1,41 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, TextInput, Portal, Modal } from 'react-native-paper';
+import React, { useCallback, useState } from 'react';
+import { BackHandler, View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { Text, Card } from 'react-native-paper';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useFocusEffect } from '@react-navigation/native';
+import { DeleteButton } from '../components/ui/DeleteButton';
+import { LogDialog } from '../components/LogDialog';
 import { useTheme, colors as themeColors } from '../context/ThemeContext';
 import { useHealthData } from '../context/HealthDataContext';
 import { MoodWeekView } from '../components/ui/WeekCalendar';
-import { MoodSelector, MoodBadge, type MoodType } from '../components/ui/MoodSelector';
+import { MoodBadge } from '../components/ui/MoodSelector';
 import { BreathingAnimation, type BreathingPattern } from '../components/mindfulness/BreathingAnimation';
 import { format } from 'date-fns';
 
-type ActivityType = 'breathing' | 'meditation' | 'mood';
+type ActivityType = 'breathing' | 'mood';
 
 export default function Mindfulness() {
   const { colors, isDark } = useTheme();
-  const { moodEntries, addMood, getWeekMoods, getTodayMoods } = useHealthData();
+  const { moodEntries, getWeekMoods, getTodayMoods } = useHealthData();
 
   const [selectedActivity, setSelectedActivity] = useState<ActivityType | null>(null);
   const [showMoodModal, setShowMoodModal] = useState(false);
-  const [selectedMood, setSelectedMood] = useState<MoodType | null>(null);
-  const [moodNote, setMoodNote] = useState('');
   const [breathingPattern, setBreathingPattern] = useState<BreathingPattern>('relaxing');
+
+  // Android Back closes the breathing exercise before leaving this tab
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!selectedActivity) return false;
+        setSelectedActivity(null);
+        return true;
+      });
+      return () => subscription.remove();
+    }, [selectedActivity])
+  );
 
   const weekMoods = getWeekMoods();
   const todayMoods = getTodayMoods();
-
-  const handleSaveMood = async () => {
-    if (selectedMood) {
-      await addMood({
-        timestamp: Date.now(),
-        mood: selectedMood,
-        note: moodNote.trim() || undefined,
-      });
-      setShowMoodModal(false);
-      setSelectedMood(null);
-      setMoodNote('');
-    }
-  };
 
   const activities = [
     {
@@ -44,13 +44,6 @@ export default function Mindfulness() {
       title: 'Breathing',
       subtitle: 'Guided breathing exercises',
       color: themeColors.accent.water,
-    },
-    {
-      id: 'meditation' as ActivityType,
-      icon: 'meditation',
-      title: 'Meditation',
-      subtitle: 'Calm your mind',
-      color: themeColors.accent.sleep,
     },
     {
       id: 'mood' as ActivityType,
@@ -63,8 +56,8 @@ export default function Mindfulness() {
 
   const breathingPatterns: { id: BreathingPattern; name: string; description: string }[] = [
     { id: 'relaxing', name: '4-7-8 Relaxing', description: 'Deep relaxation' },
-    { id: 'energizing', name: 'Box Breathing', description: 'Increase alertness' },
-    { id: 'balancing', name: 'Square Breath', description: 'Balance & focus' },
+    { id: 'energizing', name: '4-4-4 Energizing', description: 'Increase alertness' },
+    { id: 'balancing', name: 'Box Breathing', description: 'Balance & focus' },
     { id: 'calming', name: 'Calming Breath', description: 'Reduce anxiety' },
   ];
 
@@ -115,9 +108,9 @@ export default function Mindfulness() {
         </View>
 
         <BreathingAnimation
+          key={breathingPattern} // Switching pattern starts a new session
           pattern={breathingPattern}
           duration={3}
-          onComplete={() => console.log('Session complete')}
         />
       </ScrollView>
     );
@@ -147,7 +140,7 @@ export default function Mindfulness() {
             </Text>
             <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
               {todayMoods.length > 0
-                ? `${todayMoods.length} entries today`
+                ? `${todayMoods.length} ${todayMoods.length === 1 ? 'entry' : 'entries'} today`
                 : 'Log your first mood today'}
             </Text>
           </View>
@@ -254,68 +247,14 @@ export default function Mindfulness() {
                     "{entry.note}"
                   </Text>
                 )}
+                <DeleteButton table="mood" id={entry.id} label={`${entry.mood} mood`} />
               </Card.Content>
             </Card>
           ))}
         </>
       )}
 
-      {/* Mood logging modal */}
-      <Portal>
-        <Modal
-          visible={showMoodModal}
-          onDismiss={() => setShowMoodModal(false)}
-          contentContainerStyle={[
-            styles.modal,
-            { backgroundColor: colors.surface },
-          ]}
-        >
-          <Text
-            variant="titleLarge"
-            style={[styles.modalTitle, { color: colors.text }]}
-          >
-            How are you feeling?
-          </Text>
-
-          <MoodSelector
-            selectedMood={selectedMood || undefined}
-            onMoodSelect={setSelectedMood}
-            size="large"
-            style={styles.moodSelector}
-          />
-
-          <TextInput
-            mode="outlined"
-            label="Add a note (optional)"
-            value={moodNote}
-            onChangeText={setMoodNote}
-            multiline
-            numberOfLines={3}
-            style={styles.noteInput}
-            outlineColor={colors.border}
-            activeOutlineColor={themeColors.primary.main}
-            textColor={colors.text}
-          />
-
-          <View style={styles.modalButtons}>
-            <Button
-              mode="text"
-              onPress={() => setShowMoodModal(false)}
-              textColor={colors.textSecondary}
-            >
-              Cancel
-            </Button>
-            <Button
-              mode="contained"
-              onPress={handleSaveMood}
-              disabled={!selectedMood}
-              buttonColor={themeColors.primary.main}
-            >
-              Save Mood
-            </Button>
-          </View>
-        </Modal>
-      </Portal>
+      <LogDialog kind={showMoodModal ? 'mood' : null} onClose={() => setShowMoodModal(false)} />
     </ScrollView>
   );
 }
@@ -418,26 +357,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 20,
-  },
-  modal: {
-    margin: 20,
-    padding: 24,
-    borderRadius: 20,
-  },
-  modalTitle: {
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  moodSelector: {
-    marginBottom: 20,
-  },
-  noteInput: {
-    marginBottom: 20,
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
   },
 });

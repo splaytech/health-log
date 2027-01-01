@@ -1,7 +1,9 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
-import { Text } from 'react-native-paper';
+import { IconButton, Text } from 'react-native-paper';
+import { format } from 'date-fns';
 import { useTheme, colors as themeColors } from '../../context/ThemeContext';
+import { fromDateKey, toDateKey } from '../../utils/dates';
 
 interface DayData {
   date: Date;
@@ -31,9 +33,10 @@ export function WeekCalendar({
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const currentDayOfWeek = today.getDay();
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - ((currentDayOfWeek + 6) % 7));
+    // Show the week of the selected day
+    const monday = new Date(selectedDate ?? today);
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
 
     const days: DayData[] = [];
 
@@ -41,7 +44,7 @@ export function WeekCalendar({
       const date = new Date(monday);
       date.setDate(monday.getDate() + i);
 
-      const dateString = date.toISOString().split('T')[0];
+      const dateString = toDateKey(date);
       const isToday = date.getTime() === today.getTime();
       const isSelected = selectedDate
         ? date.toDateString() === selectedDate.toDateString()
@@ -59,17 +62,46 @@ export function WeekCalendar({
   };
 
   const weekDays = getWeekDays();
+  const isThisWeek = weekDays.some((day) => day.isToday);
+
+  // Moves to the same weekday of another week, but never past today
+  const moveWeek = (weeks: number) => {
+    const date = new Date(selectedDate ?? new Date());
+    date.setDate(date.getDate() + weeks * 7);
+    onDateSelect?.(date.getTime() > Date.now() ? new Date() : date);
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.card }, style]}>
       <View style={styles.header}>
-        <Text variant="titleMedium" style={[styles.title, { color: colors.text }]}>
-          This Week
+        <Text variant="titleMedium" style={[styles.title, styles.headerTitle, { color: colors.text }]}>
+          {isThisWeek ? 'This Week' : 'Week'}
         </Text>
+        {onDateSelect && (
+          <IconButton
+            icon="chevron-left"
+            size={20}
+            style={styles.weekButton}
+            iconColor={colors.text}
+            onPress={() => moveWeek(-1)}
+            accessibilityLabel="Previous week"
+          />
+        )}
         <Text variant="bodySmall" style={{ color: colors.textSecondary }}>
           {weekDays[0].date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} -{' '}
           {weekDays[6].date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
         </Text>
+        {onDateSelect && (
+          <IconButton
+            icon="chevron-right"
+            size={20}
+            style={styles.weekButton}
+            iconColor={colors.text}
+            disabled={isThisWeek}
+            onPress={() => moveWeek(1)}
+            accessibilityLabel="Next week"
+          />
+        )}
       </View>
 
       <View style={styles.daysContainer}>
@@ -77,6 +109,7 @@ export function WeekCalendar({
           <TouchableOpacity
             key={index}
             onPress={() => onDateSelect?.(day.date)}
+            disabled={!onDateSelect || day.date.getTime() > Date.now()}
             activeOpacity={0.7}
             style={styles.dayWrapper}
           >
@@ -161,7 +194,7 @@ export function MoodWeekView({ weekMoods, style }: MoodWeekViewProps) {
 
       <View style={styles.moodDaysContainer}>
         {weekMoods.map((dayData, index) => {
-          const date = new Date(dayData.date);
+          const date = fromDateKey(dayData.date);
           const isToday = new Date().toDateString() === date.toDateString();
           const latestMood = dayData.moods[0]?.mood;
 
@@ -177,7 +210,7 @@ export function MoodWeekView({ weekMoods, style }: MoodWeekViewProps) {
                   },
                 ]}
               >
-                {DAY_NAMES[index]}
+                {format(date, 'EEEEE')}
               </Text>
               <View
                 style={[
@@ -230,6 +263,12 @@ const styles = StyleSheet.create({
   },
   title: {
     fontWeight: '600',
+  },
+  headerTitle: {
+    flex: 1, // stops Android cutting off the last word
+  },
+  weekButton: {
+    margin: 0,
   },
   daysContainer: {
     flexDirection: 'row',

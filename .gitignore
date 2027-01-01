@@ -29,3 +29,16 @@ Thumbs.db
 
 # Docker
 .docker/
+
+# Signing keys and credentials (this repo is public)
+*.jks
+*.p12
+*.keystore
+!frontend/android/app/debug.keystore
+credentials.json
+
+# Release bundles
+*.aab
+
+# Test builds
+release/**/*.apk

@@ -9,5 +9,4 @@ export type {
   StressReading,
   BloodOxygenReading,
   MoodEntry,
-  ActivityData,
 } from './HealthDataContext';

@@ -5,6 +5,8 @@ import { useTheme, colors as themeColors } from '../../context/ThemeContext';
 
 export type BreathingPattern = 'relaxing' | 'energizing' | 'balancing' | 'calming';
 
+type BreathPhase = 'inhale' | 'hold1' | 'exhale' | 'hold2';
+
 interface BreathingConfig {
   name: string;
   inhale: number; // seconds
@@ -29,15 +31,15 @@ const BREATHING_PATTERNS: Record<BreathingPattern, BreathingConfig> = {
     hold1: 4,
     exhale: 4,
     hold2: 0,
-    description: 'Box breathing to increase alertness',
+    description: 'Equal inhale, hold and exhale',
   },
   balancing: {
-    name: 'Balancing Breath',
+    name: 'Box Breathing',
     inhale: 4,
     hold1: 4,
     exhale: 4,
     hold2: 4,
-    description: 'Square breathing for balance',
+    description: 'Four equal steps for balance and focus',
   },
   calming: {
     name: 'Calming Breath',
@@ -49,146 +51,91 @@ const BREATHING_PATTERNS: Record<BreathingPattern, BreathingConfig> = {
   },
 };
 
-type BreathPhase = 'idle' | 'inhale' | 'hold1' | 'exhale' | 'hold2';
+const PHASES: BreathPhase[] = ['inhale', 'hold1', 'exhale', 'hold2'];
+
+const PHASE_TEXT: Record<BreathPhase, string> = {
+  inhale: 'Breathe In',
+  hold1: 'Hold',
+  exhale: 'Breathe Out',
+  hold2: 'Hold',
+};
+
+// Where a session is after a number of whole seconds
+function getPosition(config: BreathingConfig, elapsed: number) {
+  const cycleLength = PHASES.reduce((sum, phase) => sum + config[phase], 0);
+  let secondsIntoCycle = elapsed % cycleLength;
+  let phase: BreathPhase = 'inhale';
+  for (phase of PHASES) {
+    if (secondsIntoCycle < config[phase]) break;
+    secondsIntoCycle -= config[phase];
+  }
+  return {
+    phase,
+    phaseTimeRemaining: config[phase] - secondsIntoCycle,
+    cycleCount: Math.floor(elapsed / cycleLength),
+  };
+}
 
 interface BreathingAnimationProps {
   pattern?: BreathingPattern;
   duration?: number; // total session duration in minutes
-  onComplete?: () => void;
   style?: ViewStyle;
 }
 
 export function BreathingAnimation({
   pattern = 'relaxing',
   duration = 3,
-  onComplete,
   style,
 }: BreathingAnimationProps) {
   const { colors } = useTheme();
   const config = BREATHING_PATTERNS[pattern];
+  const totalSeconds = duration * 60;
 
-  const [isActive, setIsActive] = useState(false);
-  const [phase, setPhase] = useState<BreathPhase>('idle');
-  const [cycleCount, setCycleCount] = useState(0);
-  const [timeRemaining, setTimeRemaining] = useState(duration * 60);
-  const [phaseTimeRemaining, setPhaseTimeRemaining] = useState(0);
+  const [status, setStatus] = useState<'ready' | 'active' | 'complete'>('ready');
+  const [elapsed, setElapsed] = useState(0); // whole seconds
+  const isActive = status === 'active';
+
+  // Everything shown comes from the elapsed time, so there is only one timer to
+  // stop and the prompts cannot drift apart.
+  const { phase, phaseTimeRemaining, cycleCount } = getPosition(config, elapsed);
 
   const scaleAnim = useRef(new Animated.Value(0.6)).current;
   const opacityAnim = useRef(new Animated.Value(0.5)).current;
 
-  const cycleTimeMs =
-    (config.inhale + config.hold1 + config.exhale + config.hold2) * 1000;
-
   useEffect(() => {
-    let timer: NodeJS.Timeout;
-
-    if (isActive && timeRemaining > 0) {
-      timer = setInterval(() => {
-        setTimeRemaining((t) => {
-          if (t <= 1) {
-            setIsActive(false);
-            onComplete?.();
-            return 0;
-          }
-          return t - 1;
-        });
-      }, 1000);
-    }
-
+    if (!isActive) return;
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      setElapsed(Math.min(seconds, totalSeconds));
+      if (seconds >= totalSeconds) setStatus('complete');
+    }, 200);
     return () => clearInterval(timer);
-  }, [isActive, timeRemaining, onComplete]);
+  }, [isActive, totalSeconds]);
 
   useEffect(() => {
     if (!isActive) {
-      scaleAnim.setValue(0.6);
-      opacityAnim.setValue(0.5);
-      setPhase('idle');
-      return;
+      // Animated back, as setValue is lost while the native animation is stopping
+      const rest = { duration: 300, useNativeDriver: true };
+      const reset = Animated.parallel([
+        Animated.timing(scaleAnim, { toValue: 0.6, ...rest }),
+        Animated.timing(opacityAnim, { toValue: 0.5, ...rest }),
+      ]);
+      reset.start();
+      return () => reset.stop();
     }
+    const expanded = phase === 'inhale' || phase === 'hold1';
+    const timing = { duration: config[phase] * 1000, useNativeDriver: true };
+    const animation = Animated.parallel([
+      Animated.timing(scaleAnim, { toValue: expanded ? 1 : 0.6, ...timing }),
+      Animated.timing(opacityAnim, { toValue: expanded ? 0.8 : 0.5, ...timing }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [isActive, phase, config, scaleAnim, opacityAnim]);
 
-    const runCycle = () => {
-      const sequence: { phase: BreathPhase; duration: number; scale: number }[] = [];
-
-      if (config.inhale > 0) {
-        sequence.push({ phase: 'inhale', duration: config.inhale, scale: 1 });
-      }
-      if (config.hold1 > 0) {
-        sequence.push({ phase: 'hold1', duration: config.hold1, scale: 1 });
-      }
-      if (config.exhale > 0) {
-        sequence.push({ phase: 'exhale', duration: config.exhale, scale: 0.6 });
-      }
-      if (config.hold2 > 0) {
-        sequence.push({ phase: 'hold2', duration: config.hold2, scale: 0.6 });
-      }
-
-      const animations: Animated.CompositeAnimation[] = [];
-      let totalDelay = 0;
-
-      sequence.forEach((step) => {
-        const phaseAnimation = Animated.parallel([
-          Animated.timing(scaleAnim, {
-            toValue: step.scale,
-            duration: step.duration * 1000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(opacityAnim, {
-            toValue: step.scale > 0.8 ? 0.8 : 0.5,
-            duration: step.duration * 1000,
-            useNativeDriver: true,
-          }),
-        ]);
-        animations.push(phaseAnimation);
-      });
-
-      // Update phase display
-      let delay = 0;
-      sequence.forEach((step) => {
-        setTimeout(() => {
-          if (isActive) {
-            setPhase(step.phase);
-            setPhaseTimeRemaining(step.duration);
-          }
-        }, delay);
-        delay += step.duration * 1000;
-      });
-
-      // Run animation sequence
-      Animated.sequence(animations).start(() => {
-        if (isActive) {
-          setCycleCount((c) => c + 1);
-          runCycle();
-        }
-      });
-    };
-
-    runCycle();
-  }, [isActive, config, scaleAnim, opacityAnim]);
-
-  // Phase timer
-  useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (isActive && phaseTimeRemaining > 0) {
-      timer = setInterval(() => {
-        setPhaseTimeRemaining((t) => Math.max(0, t - 1));
-      }, 1000);
-    }
-    return () => clearInterval(timer);
-  }, [isActive, phaseTimeRemaining]);
-
-  const getPhaseText = () => {
-    switch (phase) {
-      case 'inhale':
-        return 'Breathe In';
-      case 'hold1':
-      case 'hold2':
-        return 'Hold';
-      case 'exhale':
-        return 'Breathe Out';
-      default:
-        return 'Ready';
-    }
-  };
+  const promptText =
+    status === 'complete' ? 'Well done' : isActive ? PHASE_TEXT[phase] : 'Ready';
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -197,14 +144,13 @@ export function BreathingAnimation({
   };
 
   const handleStart = () => {
-    setIsActive(true);
-    setCycleCount(0);
-    setTimeRemaining(duration * 60);
+    setElapsed(0);
+    setStatus('active');
   };
 
   const handleStop = () => {
-    setIsActive(false);
-    setPhase('idle');
+    setElapsed(0);
+    setStatus('ready');
   };
 
   return (
@@ -249,9 +195,9 @@ export function BreathingAnimation({
             variant="headlineMedium"
             style={[styles.phaseText, { color: '#FFFFFF' }]}
           >
-            {getPhaseText()}
+            {promptText}
           </Text>
-          {isActive && phase !== 'idle' && (
+          {isActive && (
             <Text variant="displaySmall" style={styles.countdownText}>
               {phaseTimeRemaining}
             </Text>
@@ -266,7 +212,7 @@ export function BreathingAnimation({
             Time Left
           </Text>
           <Text variant="titleMedium" style={{ color: colors.text }}>
-            {formatTime(timeRemaining)}
+            {formatTime(totalSeconds - elapsed)}
           </Text>
         </View>
         <View style={styles.stat}>
